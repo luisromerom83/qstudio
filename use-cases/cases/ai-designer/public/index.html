@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title data-i18n="ai.pageTitle">Asistente de documentos con IA</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <!-- Logo and colors of this environment, from Studio Manager -->
+  <script src="/branding.js"></script>
+</head>
+<body>
+  <div class="app">
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true" data-brand-logo>✨</div>
+        <div>
+          <h1 data-i18n="ai.pageTitle">Asistente de documentos con IA</h1>
+          <p class="subtitle" data-i18n="ai.subtitle" data-i18n-cloud="ai.cloud.subtitle">Describe una comunicación y Claude la construye en Inspire Designer</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <!-- Connections live in a side panel; this shows whether everything is ready -->
+        <button type="button" class="status-pill pending" id="status-pill" aria-haspopup="dialog">
+          <span class="status-dot" aria-hidden="true"></span><span id="status-pill-text" data-i18n="ai.status.checking">Comprobando...</span>
+        </button>
+        <div id="lang-slot"></div>
+        <a class="btn btn-ghost btn-sm" id="back-to-portal" href="../" data-i18n="ai.back">⯇ Casos de uso</a>
+      </div>
+    </header>
+
+    <!-- Designer, ICM, Claude and Scaler: technical details, in a side panel opened from the header -->
+    <dialog class="drawer" id="status-drawer" aria-labelledby="status-title">
+      <div class="drawer-body">
+      <div class="drawer-head">
+        <h2 id="status-title" data-i18n="ai.status.title">Conexiones</h2>
+        <button type="button" class="btn btn-ghost btn-sm drawer-close" id="status-close" data-i18n-attr="aria-label:ai.status.close" aria-label="Cerrar">✕</button>
+      </div>
+      <p class="hint" data-i18n="ai.status.intro">Lo que el asistente necesita para diseñar y generar documentos. Normalmente lo configura el administrador del ambiente.</p>
+      <div class="drawer-actions">
+        <button type="button" class="btn btn-secondary btn-sm" id="status-refresh" data-i18n="ai.status.refresh">Volver a comprobar</button>
+      </div>
+      <ul class="checks" id="checks">
+        <li class="check pending"><span class="check-icon">…</span><span data-i18n="ai.status.checking">Comprobando...</span></li>
+      </ul>
+      <!-- Scaler endpoint that produces the PDF, opened from the Scaler line of the checks -->
+      <form class="scaler-form" id="scaler-form" hidden autocomplete="off">
+        <p class="hint" data-i18n-html="ai.scaler.hint">El workflow de Scaler recibe <code>{"test", "wfd", "fileName", "data"}</code> y responde el PDF directo o <code>{"status", "pdf"}</code> con el PDF en base64. Una ruta apunta al Scaler de este ambiente; también acepta una URL completa.</p>
+        <label class="field">
+          <span class="label" data-i18n="ai.scaler.endpoint">Endpoint que genera el PDF</span>
+          <input type="text" id="scaler-endpoint" maxlength="300" spellcheck="false" placeholder="/rest/api/submit-job/mcp">
+        </label>
+        <div class="form-grid">
+          <label class="field">
+            <span class="label" data-i18n="ai.scaler.user">Usuario (opcional)</span>
+            <input type="text" id="scaler-user" maxlength="120" spellcheck="false">
+          </label>
+          <label class="field">
+            <span class="label" data-i18n="ai.scaler.password">Contraseña (opcional)</span>
+            <input type="password" id="scaler-password" autocomplete="new-password">
+          </label>
+        </div>
+        <p class="hint" id="scaler-result" hidden></p>
+        <div class="actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="scaler-cancel" data-i18n="ai.scaler.close">Cerrar</button>
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-secondary btn-sm" id="scaler-test" data-i18n="ai.scaler.test">Probar endpoint</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="scaler-save" data-i18n="ai.scaler.save">Guardar</button>
+        </div>
+      </form>
+      </div>
+    </dialog>
+
+    <!-- Wizard -->
+    <section class="card wizard">
+      <ol class="stepper" id="stepper">
+        <li data-step="1">
+          <button type="button" class="stepper-btn">
+            <span class="stepper-num">1</span>
+            <span class="stepper-text">
+              <span class="stepper-title" data-i18n="ai.steps.describe">Describe la comunicación</span>
+              <span class="stepper-sub" data-i18n="ai.steps.describeSub">Tú la describes</span>
+            </span>
+          </button>
+        </li>
+        <li data-step="2">
+          <button type="button" class="stepper-btn">
+            <span class="stepper-num">2</span>
+            <span class="stepper-text">
+              <span class="stepper-title" data-i18n="ai.steps.form">Formulario de datos</span>
+              <span class="stepper-sub"><span class="ai-badge">✨ IA</span> <span data-i18n="ai.steps.formSub">Claude genera el formulario</span></span>
+            </span>
+          </button>
+        </li>
+        <li data-step="3">
+          <button type="button" class="stepper-btn">
+            <span class="stepper-num">3</span>
+            <span class="stepper-text">
+              <span class="stepper-title" data-i18n="ai.steps.design">Diseño en Designer</span>
+              <span class="stepper-sub"><span class="ai-badge">✨ IA</span> <span data-i18n="ai.steps.designSub">Claude construye el WFD</span></span>
+            </span>
+          </button>
+        </li>
+      </ol>
+
+      <!-- 1. Document -->
+      <div class="panel" id="step-1">
+        <label class="field">
+          <span class="label" data-i18n="ai.describe.description">Descripción</span>
+          <textarea id="doc-description" rows="7" data-i18n-attr="placeholder:ai.describe.placeholder"></textarea>
+        </label>
+        <div class="actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="example" data-i18n="ai.describe.example">Usar un ejemplo</button>
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-primary" id="propose" data-i18n="ai.describe.next">✨ Generar formulario con IA ⯈</button>
+        </div>
+        <!-- Library: every generated form is saved, with its WFD once Designer built it -->
+        <div class="library" id="library-box" hidden>
+          <h3 class="library-title" data-i18n="ai.library.title">Librería de formularios</h3>
+          <p class="hint" data-i18n="ai.library.hint">Cada formulario que genera Claude se guarda aquí. Abre uno para cambiar sus datos y diseñarlo de nuevo o, si ya tiene su WFD, para generar otro PDF.</p>
+          <ul class="library-list" id="library"></ul>
+        </div>
+      </div>
+
+      <!-- 2. Data form generated by Claude -->
+      <div class="panel" id="step-2" hidden>
+        <div class="ai-working" id="form-loading" hidden>
+          <span class="ai-spinner" aria-hidden="true"></span>
+          <span data-i18n="ai.form.generating">Claude está generando el formulario a partir de tu descripción...</span>
+        </div>
+        <div id="form-body">
+          <p class="hint" id="form-hint" data-i18n="ai.form.hint">Claude generó este formulario a partir de tu descripción, con datos de ejemplo. Revísalos o cámbialos: Claude diseña el documento con estos campos y los usa para mostrar la primera página. En producción, Scaler envía los datos de cada job con esta misma estructura.</p>
+          <div class="data-form" id="data-form"></div>
+          <details class="json-view" id="json-view">
+            <summary data-i18n="ai.form.json">Ver o editar como JSON</summary>
+            <textarea id="sample" class="code" rows="14" spellcheck="false"></textarea>
+            <p class="field-error" id="sample-error" hidden></p>
+          </details>
+        </div>
+        <!-- Name of the WFD and Designer reminder, right before the build -->
+        <div class="build-setup">
+          <!-- A form that already has its WFD continues with it: PDFs with this data, or changes to the design -->
+          <div class="existing-design" id="existing-design" hidden>
+            <div>
+              <strong id="existing-design-title"></strong>
+              <a class="link-btn" id="existing-design-link" target="_blank" rel="noopener" hidden data-i18n="ai.cloud.open">Abrir en Content Author</a>
+              <p class="hint" data-i18n="ai.existing.hint" data-i18n-cloud="ai.cloud.existingHint">Genera el PDF con estos datos o pide cambios al diseño: Claude edita este mismo WFD y, si el cambio necesita campos nuevos, los agrega al formulario.</p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" id="new-design" data-i18n="ai.existing.new" data-i18n-cloud="ai.cloud.existingNew">Crear un WFD nuevo en su lugar</button>
+          </div>
+          <div class="new-design" id="new-design-setup">
+          <label class="field">
+            <span class="label" data-i18n="ai.describe.name" data-i18n-cloud="ai.cloud.name">Nombre del WFD</span>
+            <div class="name-row">
+              <code class="folder" id="folder">icm://ai/</code>
+              <input type="text" id="doc-name" maxlength="80" autocomplete="off" data-i18n-attr="placeholder:ai.describe.namePlaceholder">
+              <code class="folder" id="name-ext">.wfd</code>
+            </div>
+            <span class="hint" data-i18n="ai.describe.nameHint" data-i18n-cloud="ai.cloud.nameHint">Usa un nombre nuevo: Designer no puede guardar encima de un archivo que ya existe en ICM.</span>
+          </label>
+          <div class="reminder" id="designer-reminder">
+            <div class="reminder-text">
+              <strong data-i18n="ai.reminder.title" data-i18n-cloud="ai.cloud.reminderTitle">Antes de continuar, abre Inspire Designer</strong>
+              <span data-i18n="ai.reminder.text" data-i18n-cloud="ai.cloud.reminderText">Inicia sesión en ICM (File › Inspire Content Manager › Login to ICM) y cierra cualquier diálogo abierto. Mientras Claude trabaja, no uses Designer.</span>
+              <ul class="checks" id="designer-checks"></ul>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="designer-recheck" data-i18n="ai.reminder.check" data-i18n-cloud="ai.cloud.reminderCheck">Comprobar Designer</button>
+          </div>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn btn-ghost" id="back-1" data-i18n="ai.form.back">⯇ Atrás</button>
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-secondary" id="repropose" data-i18n="ai.form.regen">✨ Regenerar con IA</button>
+          <button type="button" class="btn btn-primary" id="build" data-i18n="ai.form.build" data-i18n-cloud="ai.cloud.build">✨ Diseñar con IA en Designer ⯈</button>
+          <button type="button" class="btn btn-secondary" id="to-pdf" hidden data-i18n="ai.existing.pdf">Generar PDF ⯈</button>
+          <button type="button" class="btn btn-primary" id="to-edit" hidden data-i18n="ai.existing.edit" data-i18n-cloud="ai.cloud.existingEdit">✏️ Editar el diseño con IA ⯈</button>
+        </div>
+      </div>
+
+      <!-- 3. Build -->
+      <div class="panel" id="step-3" hidden>
+        <div class="card-head">
+          <span class="build-meta" id="build-meta"></span>
+        </div>
+        <p class="hint" id="build-hint" data-i18n="ai.build.hint" data-i18n-cloud="ai.cloud.buildHint">No uses Designer mientras Claude trabaja. Si aparece un diálogo (por ejemplo, para elegir la versión local o la del servidor), respóndelo para que continúe.</p>
+        <div class="build-grid">
+          <div class="log" id="log" aria-live="polite"></div>
+          <figure class="preview" id="preview" hidden>
+            <img id="preview-img" alt="" data-i18n-attr="alt:ai.build.previewAlt">
+            <figcaption data-i18n="ai.build.preview">Página 1 renderizada por Designer</figcaption>
+          </figure>
+        </div>
+        <div class="result" id="result" hidden></div>
+        <!-- Changes to the WFD already built: the server checks it out in ICM, Claude edits it, the server checks it in -->
+        <div class="edit-design" id="edit-design" hidden>
+          <button type="button" class="btn btn-secondary" id="edit-open" data-i18n="ai.edit.open">✏️ Editar el diseño con IA</button>
+          <form class="edit-form" id="edit-form" hidden>
+            <h3 data-i18n="ai.edit.title">Editar el diseño</h3>
+            <label class="field">
+              <span class="label" data-i18n="ai.edit.changes">¿Qué quieres cambiar?</span>
+              <textarea id="edit-changes" rows="4" data-i18n-attr="placeholder:ai.edit.placeholder"></textarea>
+            </label>
+            <div class="actions">
+              <button type="button" class="btn btn-ghost btn-sm" id="edit-cancel" data-i18n="ai.edit.cancel">Cancelar</button>
+              <span class="spacer"></span>
+              <button type="submit" class="btn btn-primary" id="edit-apply" disabled data-i18n="ai.edit.apply">✨ Aplicar cambios con IA</button>
+            </div>
+            <p class="ai-working" id="edit-status" hidden><span class="ai-spinner" aria-hidden="true"></span>
+              <span data-i18n="ai.edit.checkingData">Claude revisa si el cambio necesita campos nuevos en el formulario...</span></p>
+          </form>
+        </div>
+        <!-- Once the WFD is built, the data form moves here so new data produces a new PDF with the same design -->
+        <div class="pdf-data" id="pdf-data" hidden>
+          <div>
+            <h3 data-i18n="ai.pdf.title">Prueba el diseño con otros datos</h3>
+            <p class="hint" data-i18n="ai.pdf.hint" data-i18n-cloud="ai.cloud.pdfHint">Genera el PDF con Scaler a partir del WFD registrado en ICM. Luego cambia los datos del formulario y vuelve a generarlo: el mismo diseño produce un documento nuevo con cada job.</p>
+          </div>
+          <div id="pdf-form-slot"></div>
+          <div class="actions">
+            <button type="button" class="btn btn-ghost btn-sm" id="pdf-reset" data-i18n="ai.pdf.reset">Restablecer datos de muestra</button>
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-primary" id="pdf" data-i18n="ai.pdf.button">Generar PDF con estos datos</button>
+          </div>
+          <p class="field-error" id="pdf-error" hidden></p>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="cancel" data-i18n="ai.build.cancel">Cancelar</button>
+          <button type="button" class="btn btn-secondary" id="restart" hidden data-i18n="ai.build.again">Construir otro documento</button>
+        </div>
+      </div>
+    </section>
+
+    <footer class="app-footer">
+      <span data-i18n="ai.footer" data-i18n-cloud="ai.cloud.footer">Caso de uso demo · Inspire Designer (MCP) + Claude</span>
+    </footer>
+  </div>
+
+  <script src="i18n/es-MX.js"></script>
+  <script src="i18n/en-US.js"></script>
+  <script src="i18n/pt-BR.js"></script>
+  <script src="/shared/i18n.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

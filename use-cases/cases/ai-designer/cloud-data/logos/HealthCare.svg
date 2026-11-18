@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="150" viewBox="0 0 600 150">
+  <g transform="translate(15 15)" color="#15803D">
+    <rect width="120" height="120" rx="26" fill="#15803D"/>
+    <rect x="0" y="100" width="120" height="20" rx="0" fill="#86EFAC" opacity=".9" clip-path="url(#m)"/>
+    <clipPath id="m"><rect width="120" height="120" rx="26"/></clipPath>
+    <g transform="translate(10 6)"><path d="M40 16 H60 V40 H84 V60 H60 V84 H40 V60 H16 V40 H40 Z" fill="#fff"/>
+    <path d="M50 46 C58 46 62 52 62 58 C54 58 50 54 50 46 Z" fill="currentColor"/></g>
+  </g>
+  <text x="158" y="80" font-family="Noto Sans, Liberation Sans, Arial, sans-serif" font-size="50" font-weight="700" fill="#15803D">Salvia Salud</text>
+  <text x="160" y="116" font-family="Noto Sans, Liberation Sans, Arial, sans-serif" font-size="24" fill="#475569">Cuidamos de ti</text>
+</svg>

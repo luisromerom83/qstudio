@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "quadient-cloud": {
+      "type": "http",
+      "url": "https://presalesnadev.quadientcloud.com/mcp"
+    }
+  }
+}

@@ -276,6 +276,113 @@ CATALOG: Dict[str, Dict[str, str]] = {
         "pt-BR": "Informe o valor do metadado dos extratos",
     },
 
+    # ── AI document wizard (env_service.py, ai_service.py) ──
+    "El modo del asistente es designer o cloud": {
+        "en-US": "The wizard mode is designer or cloud",
+        "pt-BR": "O modo do assistente é designer ou cloud",
+    },
+    "La URL de Quadient Cloud debe tener el formato https://<empresa>.quadientcloud.com": {
+        "en-US": "The Quadient Cloud URL must look like https://<company>.quadientcloud.com",
+        "pt-BR": "A URL do Quadient Cloud deve ter o formato https://<empresa>.quadientcloud.com",
+    },
+    "Carpeta de Content Author no válida: {folder}": {
+        "en-US": "Invalid Content Author folder: {folder}",
+        "pt-BR": "Pasta do Content Author inválida: {folder}",
+    },
+    "Quadient Cloud desconectado": {
+        "en-US": "Quadient Cloud disconnected",
+        "pt-BR": "Quadient Cloud desconectado",
+    },
+    "Asistente de documentos con IA configurado": {
+        "en-US": "AI document wizard configured",
+        "pt-BR": "Assistente de documentos com IA configurado",
+    },
+    "El modelo de Gemini es un nombre como gemini-2.5-flash, sin espacios": {
+        "en-US": "The Gemini model is a name such as gemini-2.5-flash, without spaces",
+        "pt-BR": "O modelo do Gemini é um nome como gemini-2.5-flash, sem espaços",
+    },
+    "La URL del servidor MCP debe empezar con http:// o https://": {
+        "en-US": "The MCP server URL must start with http:// or https://",
+        "pt-BR": "A URL do servidor MCP deve começar com http:// ou https://",
+    },
+    "El modelo de Claude es un nombre como sonnet, opus o claude-sonnet-5-5, sin espacios": {
+        "en-US": "The Claude model is a name such as sonnet, opus or claude-sonnet-5-5, with no spaces",
+        "pt-BR": "O modelo do Claude é um nome como sonnet, opus ou claude-sonnet-5-5, sem espaços",
+    },
+    "Ese token es de Claude: pégalo en el campo Token de Claude Code, no en el del servidor MCP": {
+        "en-US": "That is a Claude token: paste it in the Claude Code token field, not in the MCP server one",
+        "pt-BR": "Esse token é do Claude: cole-o no campo Token do Claude Code, não no do servidor MCP",
+    },
+    "La carpeta de ICM debe empezar con icm://": {
+        "en-US": "The ICM folder must start with icm://",
+        "pt-BR": "A pasta do ICM deve começar com icm://",
+    },
+    "Falta la API key de Gemini": {
+        "en-US": "The Gemini API key is missing",
+        "pt-BR": "Falta a API key do Gemini",
+    },
+    "Gemini rechazó la API key ({status}): {detail}": {
+        "en-US": "Gemini rejected the API key ({status}): {detail}",
+        "pt-BR": "O Gemini recusou a API key ({status}): {detail}",
+    },
+    "La API key es válida, pero el modelo {model} no está disponible para ella": {
+        "en-US": "The API key is valid, but the model {model} isn't available to it",
+        "pt-BR": "A API key é válida, mas o modelo {model} não está disponível para ela",
+    },
+    "Gemini conectado con el modelo {model}": {
+        "en-US": "Gemini connected with the model {model}",
+        "pt-BR": "Gemini conectado com o modelo {model}",
+    },
+    "Gemini conectado: {count} modelos disponibles": {
+        "en-US": "Gemini connected: {count} models available",
+        "pt-BR": "Gemini conectado: {count} modelos disponíveis",
+    },
+    "Falta la URL del servidor MCP": {
+        "en-US": "The MCP server URL is missing",
+        "pt-BR": "Falta a URL do servidor MCP",
+    },
+    "El servidor MCP respondió con un error ({status}): {detail}": {
+        "en-US": "The MCP server answered with an error ({status}): {detail}",
+        "pt-BR": "O servidor MCP respondeu com um erro ({status}): {detail}",
+    },
+    "No hay conexión con {url}: revisa que Designer esté abierto con el servidor MCP activo": {
+        "en-US": "Can't connect to {url}: check that Designer is open with its MCP server enabled",
+        "pt-BR": "Sem conexão com {url}: verifique se o Designer está aberto com o servidor MCP ativo",
+    },
+    "El servidor MCP en {url} no respondió a tiempo": {
+        "en-US": "The MCP server at {url} didn't answer in time",
+        "pt-BR": "O servidor MCP em {url} não respondeu a tempo",
+    },
+    "Conectado a {server} {version}, pero no expone herramientas": {
+        "en-US": "Connected to {server} {version}, but it exposes no tools",
+        "pt-BR": "Conectado a {server} {version}, mas não expõe ferramentas",
+    },
+    "Conectado a {server} {version}: {count} herramientas": {
+        "en-US": "Connected to {server} {version}: {count} tools",
+        "pt-BR": "Conectado a {server} {version}: {count} ferramentas",
+    },
+
+    "No hubo respuesta de {url}: {detail}": {
+        "en-US": "No answer from {url}: {detail}",
+        "pt-BR": "Sem resposta de {url}: {detail}",
+    },
+    "Scaler respondió {status}: {detail}": {
+        "en-US": "Scaler answered {status}: {detail}",
+        "pt-BR": "O Scaler respondeu {status}: {detail}",
+    },
+    "El endpoint existe, pero no respondió \"status\": \"ok\" a la prueba: {detail}": {
+        "en-US": "The endpoint exists, but didn't answer \"status\": \"ok\" to the test: {detail}",
+        "pt-BR": "O endpoint existe, mas não respondeu \"status\": \"ok\" ao teste: {detail}",
+    },
+    "No hay ningún ambiente activo con Scaler para probar el endpoint": {
+        "en-US": "No running environment has Scaler to test the endpoint",
+        "pt-BR": "Nenhum ambiente ativo tem Scaler para testar o endpoint",
+    },
+    "El endpoint respondió correctamente": {
+        "en-US": "The endpoint answered correctly",
+        "pt-BR": "O endpoint respondeu corretamente",
+    },
+
     # ── Custom demos (env_service.py) ──
     "Demo no encontrada": {
         "en-US": "Demo not found",
@@ -406,6 +513,62 @@ CATALOG: Dict[str, Dict[str, str]] = {
     "Este ambiente ya se está activando. Espera a que termine.": {
         "en-US": "This environment is already being activated. Wait for it to finish.",
         "pt-BR": "Este ambiente já está sendo ativado. Aguarde a conclusão.",
+    },
+    "Aplicando los cambios en los contenedores": {
+        "en-US": "Applying the changes to the containers",
+        "pt-BR": "Aplicando as alterações nos contêineres",
+    },
+    "Reiniciando el contenedor de casos de uso: espera unos segundos": {
+        "en-US": "Restarting the use cases container: wait a few seconds",
+        "pt-BR": "Reiniciando o contêiner de casos de uso: aguarde alguns segundos",
+    },
+    "Actualizando los casos de uso": {
+        "en-US": "Updating the use cases",
+        "pt-BR": "Atualizando os casos de uso",
+    },
+    "Casos de uso actualizados sin reiniciar": {
+        "en-US": "Use cases updated without restarting",
+        "pt-BR": "Casos de uso atualizados sem reiniciar",
+    },
+    "Casos de uso actualizados (se reinició su contenedor)": {
+        "en-US": "Use cases updated (their container was restarted)",
+        "pt-BR": "Casos de uso atualizados (o contêiner foi reiniciado)",
+    },
+    "Esperando a que el portal de casos de uso arranque": {
+        "en-US": "Waiting for the use cases portal to start",
+        "pt-BR": "Aguardando o portal de casos de uso iniciar",
+    },
+    "Guion guardado": {
+        "en-US": "Script saved",
+        "pt-BR": "Roteiro salvo",
+    },
+    "Guion inválido": {
+        "en-US": "Invalid script",
+        "pt-BR": "Roteiro inválido",
+    },
+    "Enlace inválido en el paso: {step}": {
+        "en-US": "Invalid link in the step: {step}",
+        "pt-BR": "Link inválido no passo: {step}",
+    },
+    "ID de usuario inválido": {"en-US": "Invalid user id", "pt-BR": "ID de usuário inválido"},
+    "Usuario guardado": {"en-US": "User saved", "pt-BR": "Usuário salvo"},
+    "Usuario quitado": {"en-US": "User removed", "pt-BR": "Usuário removido"},
+    "Elige al menos un usuario": {"en-US": "Choose at least one user", "pt-BR": "Escolha pelo menos um usuário"},
+    "Activa un ambiente que tenga el caso de uso Banca en línea": {
+        "en-US": "Start an environment that has the Online banking use case",
+        "pt-BR": "Ative um ambiente que tenha o caso de uso Banco on-line",
+    },
+    "Banca en línea no generó los estados de cuenta: {error}": {
+        "en-US": "Online banking did not build the statements: {error}",
+        "pt-BR": "O Banco on-line não gerou os extratos: {error}",
+    },
+    "Listo": {
+        "en-US": "Done",
+        "pt-BR": "Pronto",
+    },
+    "La configuración se guardó, pero Docker no pudo aplicar los cambios: {error}": {
+        "en-US": "The settings were saved, but Docker could not apply the changes: {error}",
+        "pt-BR": "A configuração foi salva, mas o Docker não conseguiu aplicar as alterações: {error}",
     },
     "Preparando activación": {
         "en-US": "Preparing activation",

@@ -16,10 +16,14 @@ services:
     container_name: inspire-studio-manager
     restart: unless-stopped
     ports:
-      - "8090:8090"
+      # This computer only: the console has no password and keeps credentials (Azure, license)
+      - "127.0.0.1:8090:8090"
     environment:
       # Default interface language: es-MX, en-US or pt-BR (empty = browser language)
       - STUDIO_LANG=es-MX
+    extra_hosts:
+      # To test the connection to the Inspire Designer MCP server, which publishes its port on this computer
+      - "host.docker.internal:host-gateway"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - studio_data:/app/manager/data

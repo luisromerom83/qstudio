@@ -3,6 +3,7 @@ Docker & Docker Compose Service
 Handles container lifecycle, healthchecks, stats and logs.
 """
 import subprocess
+import threading
 import json
 import os
 import shlex
@@ -50,6 +51,29 @@ class DockerService:
             return -1, "", "Comando excedió el tiempo límite (timeout)"
         except Exception as e:
             return -1, "", str(e)
+
+    @classmethod
+    def run_streaming(cls, cmd: str, on_line, timeout: int = 600, cwd: Optional[str] = None) -> Tuple[int, str]:
+        """Like _run_cmd, but hands every output line (stdout and stderr together) to on_line as it comes,
+        for progress shown while it runs. Returns the exit code and the whole output."""
+        full_cmd = ["sg", "docker", "-c", cmd] if cls._needs_sg() else ["bash", "-c", cmd]
+        lines: List[str] = []
+        try:
+            proc = subprocess.Popen(full_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=cwd, bufsize=1)
+        except Exception as e:
+            return -1, str(e)
+        timer = threading.Timer(timeout, proc.kill)
+        timer.start()
+        try:
+            for line in proc.stdout:
+                line = line.rstrip()
+                if line:
+                    lines.append(line)
+                    on_line(line)
+            proc.wait()
+        finally:
+            timer.cancel()
+        return proc.returncode, "\n".join(lines)
 
     @classmethod
     def test_docker_available(cls) -> Tuple[bool, str]:

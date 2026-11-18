@@ -94,6 +94,23 @@ CORE_REPOS = ("flex/icm", "flex/ips", "flex/interactive", "flex/scaler")
 # Metadata (name, value) of the documents the online banking case lists as monthly statements
 DEFAULT_STATEMENTS_FILTER = ("DocType", "accstt")
 
+# AI document wizard: Designer runs outside Docker (WinApps, a VM or this computer) and publishes its MCP port on the
+# host, which containers reach as host.docker.internal
+# designer_shared_dir: the environment's shared folder as Designer sees it (empty = its host path, Designer on this
+# computer); Claude, signed in with a token from `claude setup-token`, drives Designer
+# The Scaler endpoint that produces the PDF is set in the wizard itself (kept in the use-cases data volume)
+# mode "cloud" builds Content Author templates in Quadient Cloud (Evolve) instead of WFDs in Designer: the Studio signs in
+# to the tenant with OAuth (Settings › AI › Connect) and keeps the refresh token; base templates come from
+# cloud_bt_folder (one per vertical, each with its demo data definition) and the drafts go to cloud_folder
+AI_DEFAULTS = {"gemini_model": "", "mcp_url": "http://host.docker.internal:8080/mcp", "icm_folder": "icm://ai/",
+               "claude_model": "sonnet", "designer_shared_dir": "", "mode": "designer", "cloud_url": "",
+               "cloud_client_id": "", "cloud_account": "", "cloud_bt_folder": "", "cloud_folder": ""}
+AI_SECRETS = ("gemini_api_key", "mcp_token", "claude_token", "cloud_refresh_token")
+AI_MODES = ("designer", "cloud")
+CLOUD_URL_RE = re.compile(r"^https://[A-Za-z0-9.-]+(:\d+)?$")
+# Content Author folder: segments of letters, digits, spaces, dots, dashes and underscores, separated by "/"
+CLOUD_FOLDER_RE = re.compile(r"^[^/\\:*?\"<>|]+(/[^/\\:*?\"<>|]+)*$")
+
 # Keys of groups, use case tiles (uc-<case id>) and layers in a services view design
 KEY_RE = re.compile(r"^[a-z0-9-]{1,64}$")
 
@@ -110,7 +127,10 @@ class EnvService:
         self.das_file = os.path.join(self.data_dir, "das-cloud.json")
         self.das_demos_file = os.path.join(self.data_dir, "das-demos.json")
         self.banking_file = os.path.join(self.data_dir, "banking.json")
+        # Users for the statements generator: seen in the running demos plus the ones added by hand
+        self.banking_users_file = os.path.join(self.data_dir, "banking-users.json")
         self.host_file = os.path.join(self.data_dir, "host.json")
+        self.ai_file = os.path.join(self.data_dir, "ai-designer.json")
         self._detected_host: Tuple[float, Optional[str]] = (0.0, None)
         self.use_cases_dir = os.path.join(self.base_dir, "use-cases")
         self.root_env = os.path.join(self.data_dir, ".quadient_credentials.env")
@@ -250,6 +270,91 @@ class EnvService:
         self._write_secret_json(self.host_file, {"host_address": address})
         return True, "Dirección del host guardada" if address else "Se usará la dirección detectada"
 
+    def _use_cases_call(self, env: Dict[str, Any], method: str, path: str, body: Optional[Dict[str, Any]] = None,
+                        timeout: int = 30) -> Tuple[bool, Any]:
+        """Calls the use-cases server of a running environment from inside its container (docker exec), where
+        its local-only APIs answer. Returns (ok, parsed JSON or error text)."""
+        container = env["project_name"] + "-use-cases"
+        script = ("let b='';process.stdin.on('data',d=>b+=d).on('end',()=>fetch('http://127.0.0.1:3000'+process.argv[1],"
+                  "{method:process.argv[2],headers:{'content-type':'application/json'},body:process.argv[2]==='GET'?undefined:b})"
+                  ".then(async r=>{process.stdout.write(await r.text());process.exitCode=r.ok?0:2},"
+                  "e=>{process.stderr.write(String(e));process.exitCode=1}))")
+        code, out, err = DockerService._run_cmd(
+            f"docker exec -i {shlex.quote(container)} node -e {shlex.quote(script)} {shlex.quote(path)} {shlex.quote(method)}",
+            input_data=json.dumps(body or {}), timeout=timeout)
+        try:
+            data = json.loads(out) if out else None
+        except ValueError:
+            data = None
+        if code != 0:
+            return False, (data or {}).get("error") if isinstance(data, dict) else (err or out or "sin respuesta")
+        return True, data
+
+    def _banking_envs(self) -> List[Dict[str, Any]]:
+        """Running environments with the online banking or the inbox (their users are the same Quadient Cloud ones)."""
+        out = []
+        for env in self.list_environments():
+            if not env.get("compose_file") or not set(env.get("use_cases") or []) & set(DAS_CASES):
+                continue
+            code, running, _ = DockerService._run_cmd(f"docker inspect --format='{{{{.State.Running}}}}' {shlex.quote(env['project_name'] + '-use-cases')}")
+            if code == 0 and running.strip() == "true":
+                out.append(env)
+        return out
+
+    def get_banking_users(self) -> Dict[str, Any]:
+        """Users for sample statements: the ones that signed in or registered in a running demo (remembered here
+        afterwards) plus the ones added by hand. {users: [{userId, name, email, username, source}], running: n}"""
+        stored = self._read_json(self.banking_users_file) or {}
+        users = {u["userId"]: u for u in stored.get("users", []) if isinstance(u, dict) and u.get("userId")}
+        envs = self._banking_envs()
+        for env in envs:
+            case = "das-banking" if "das-banking" in env["use_cases"] else "das-inbox"
+            ok, data = self._use_cases_call(env, "GET", f"/{case}/api/known-users")
+            if not ok or not isinstance(data, dict):
+                continue
+            for seen in data.get("users", []):
+                subject = str(seen.get("subject") or "").strip()
+                if not subject:
+                    continue
+                name = " ".join(x for x in (seen.get("firstName"), seen.get("lastName")) if x) or seen.get("username") or ""
+                previous = users.get(subject, {})
+                users[subject] = {**previous, "userId": subject, "username": seen.get("username") or previous.get("username", ""),
+                                  "name": previous.get("name") or name, "email": seen.get("email") or previous.get("email", ""),
+                                  "source": previous.get("source") or "seen"}
+        listing = sorted(users.values(), key=lambda u: (u.get("name") or u.get("username") or u["userId"]).lower())
+        self._write_secret_json(self.banking_users_file, {"users": listing})
+        return {"users": listing, "running": len(envs)}
+
+    def save_banking_user(self, data: Dict[str, Any]) -> Tuple[bool, str]:
+        """Adds or renames a user by hand ({userId, name, email}); {userId, remove: true} takes it out."""
+        user_id = str(data.get("userId") or "").strip()
+        if not re.match(r"^[A-Za-z0-9._@:|-]{1,120}$", user_id):
+            return False, "ID de usuario inválido"
+        stored = self._read_json(self.banking_users_file) or {}
+        users = [u for u in stored.get("users", []) if isinstance(u, dict) and u.get("userId") != user_id]
+        if not data.get("remove"):
+            previous = next((u for u in stored.get("users", []) if isinstance(u, dict) and u.get("userId") == user_id), {})
+            users.append({**previous, "userId": user_id, "name": str(data.get("name") or "").strip()[:120],
+                          "email": str(data.get("email") or previous.get("email") or "").strip()[:200],
+                          "source": previous.get("source") or "manual"})
+        self._write_secret_json(self.banking_users_file, {"users": users})
+        return True, "Usuario guardado" if not data.get("remove") else "Usuario quitado"
+
+    def generate_statements(self, data: Dict[str, Any]) -> Tuple[bool, str, Any]:
+        """Monthly statements of the sample bank as JSON, built by the online banking of a running environment so
+        they match what each user sees in the portal."""
+        users = [u for u in (data.get("users") or []) if isinstance(u, dict) and str(u.get("userId") or "").strip()]
+        if not users:
+            return False, "Elige al menos un usuario", None
+        env = next((e for e in self._banking_envs() if "das-banking" in e["use_cases"]), None)
+        if not env:
+            return False, "Activa un ambiente que tenga el caso de uso Banca en línea", None
+        ok, result = self._use_cases_call(env, "POST", "/das-banking/api/statements",
+                                          {"users": users[:200], "months": data.get("months") or 3}, timeout=60)
+        if not ok:
+            return False, f"Banca en línea no generó los estados de cuenta: {result}", None
+        return True, "", result
+
     def get_banking_settings(self) -> Dict[str, str]:
         """Online banking case: the metadata that marks the monthly statements among the DAS documents.
         It signs in with the Quadient Cloud app of the Digital Advantage Inbox settings."""
@@ -275,6 +380,93 @@ class EnvService:
         if apply:
             self._apply_use_case_settings("das-banking")
         return True, "Banca en línea configurada"
+
+    def _ai_settings(self) -> Dict[str, str]:
+        stored = self._read_json(self.ai_file) or {}
+        return {**AI_DEFAULTS, **{k: str(v) for k, v in stored.items() if isinstance(v, str)}}
+
+    def get_ai_settings(self) -> Dict[str, Any]:
+        """AI document wizard: Gemini, the Inspire Designer MCP server, the ICM folder for the generated WFDs and the
+        Scaler endpoint that produces the PDF. Secrets are reported only as present or not."""
+        ai = self._ai_settings()
+        out: Dict[str, Any] = {k: v for k, v in ai.items() if k not in AI_SECRETS}
+        out.update({f"has_{k}": bool(ai.get(k)) for k in AI_SECRETS})
+        out["cloud_connected"] = bool(ai.get("cloud_refresh_token") and ai.get("cloud_client_id"))
+        if ai.get("mode") == "cloud":
+            out["configured"] = bool(ai.get("claude_token") and out["cloud_connected"] and ai.get("cloud_bt_folder")
+                                     and ai.get("cloud_folder"))
+        else:
+            out["configured"] = bool(ai.get("claude_token") and ai.get("mcp_url"))
+        return out
+
+    def ai_secret(self, key: str) -> str:
+        """Stored secret for a connection test run without retyping it."""
+        return self._ai_settings().get(key, "") if key in AI_SECRETS else ""
+
+    def save_ai_settings(self, data: Dict[str, Any], apply: bool = True) -> Tuple[bool, str]:
+        """An empty secret keeps the stored one; clear_<secret> removes it."""
+        current = self._ai_settings()
+        value = lambda key, limit: str(data.get(key) or "").strip()[:limit]
+
+        model = value("gemini_model", 100)
+        if model and not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", model):
+            return False, "El modelo de Gemini es un nombre como gemini-2.5-flash, sin espacios"
+        mcp_url = value("mcp_url", 300)
+        if mcp_url and not re.match(r"^https?://[^\s/]+(/\S*)?$", mcp_url):
+            return False, "La URL del servidor MCP debe empezar con http:// o https://"
+        icm_folder = value("icm_folder", 300) or AI_DEFAULTS["icm_folder"]
+        if not icm_folder.startswith("icm://"):
+            return False, "La carpeta de ICM debe empezar con icm://"
+        if not icm_folder.endswith("/"):
+            icm_folder += "/"
+        claude_model = value("claude_model", 100) or AI_DEFAULTS["claude_model"]
+        if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._\[\]-]*$", claude_model):
+            return False, "El modelo de Claude es un nombre como sonnet, opus o claude-sonnet-5-5, sin espacios"
+        designer_shared_dir = value("designer_shared_dir", 300)
+        mode = value("mode", 20) or AI_DEFAULTS["mode"]
+        if mode not in AI_MODES:
+            return False, "El modo del asistente es designer o cloud"
+        cloud_url = value("cloud_url", 200).rstrip("/")
+        if cloud_url and not CLOUD_URL_RE.match(cloud_url):
+            return False, "La URL de Quadient Cloud debe tener el formato https://<empresa>.quadientcloud.com"
+        folders = {}
+        for key in ("cloud_bt_folder", "cloud_folder"):
+            folder = value(key, 300).strip("/").strip()
+            if folder and not CLOUD_FOLDER_RE.match(folder):
+                return False, f"Carpeta de Content Author no válida: {folder}"
+            folders[key] = folder
+
+        ai = {
+            "gemini_model": model, "mcp_url": mcp_url, "icm_folder": icm_folder,
+            "claude_model": claude_model, "designer_shared_dir": designer_shared_dir,
+            "mode": mode, "cloud_url": cloud_url, **folders,
+        }
+        # The connection belongs to a tenant: another URL drops it
+        same_tenant = cloud_url == current.get("cloud_url", "")
+        ai["cloud_client_id"] = current.get("cloud_client_id", "") if same_tenant else ""
+        ai["cloud_account"] = current.get("cloud_account", "") if same_tenant else ""
+        if "cloud_client_id" in data and isinstance(data.get("cloud_client_id"), str):
+            # Restoring a backup: the connection comes with it
+            ai["cloud_client_id"] = value("cloud_client_id", 2000)
+            ai["cloud_account"] = value("cloud_account", 300)
+        for key in AI_SECRETS:
+            ai[key] = "" if data.get(f"clear_{key}") else (value(key, 4000) or current.get(key, ""))
+        if not same_tenant and not data.get("cloud_refresh_token"):
+            ai["cloud_refresh_token"] = ""
+        if ai["mcp_token"].startswith("sk-ant-"):
+            return False, "Ese token es de Claude: pégalo en el campo Token de Claude Code, no en el del servidor MCP"
+        self._write_secret_json(self.ai_file, ai)
+        if apply:
+            self._apply_use_case_settings("ai-designer")
+        return True, "Asistente de documentos con IA configurado"
+
+    def save_ai_cloud_connection(self, cloud_url: str, client_id: str, refresh_token: str, account: str) -> None:
+        """Keeps the Quadient Cloud sign-in of Settings › AI › Connect (empty values disconnect)."""
+        ai = self._ai_settings()
+        ai.update({"cloud_url": cloud_url or ai.get("cloud_url", ""), "cloud_client_id": client_id,
+                   "cloud_refresh_token": refresh_token, "cloud_account": account})
+        self._write_secret_json(self.ai_file, ai)
+        self._apply_use_case_settings("ai-designer")
 
     def get_das_demos(self) -> List[Dict[str, Any]]:
         """Custom demos: documents of Quadient Cloud applications with anonymous access, one use case each."""
@@ -343,6 +535,9 @@ class EnvService:
             # Only the application; files saved before the users moved to Quadient Cloud may still carry the old ones
             out["quadient_cloud"] = {k: das[k] for k in ("cloud_url", "app_id", "client_id") if k in das}
         out["banking"] = self.get_banking_settings()
+        ai = self._read_json(self.ai_file)
+        if ai:
+            out["ai_designer"] = ai
         out["custom_demos"] = self.get_das_demos()
         return out
 
@@ -377,6 +572,14 @@ class EnvService:
             results.append({"section": "banking", "ok": ok, "message": msg})
             if ok:
                 touched.append("das-banking")
+
+        ai = data.get("ai_designer")
+        if isinstance(ai, dict):
+            # Secrets missing from the file are cleared, not kept: the backup is the whole section
+            ok, msg = self.save_ai_settings({**ai, **{f"clear_{k}": not ai.get(k) for k in AI_SECRETS}}, apply=False)
+            results.append({"section": "ai_designer", "ok": ok, "message": msg})
+            if ok:
+                touched.append("ai-designer")
 
         demos = data.get("custom_demos")
         if isinstance(demos, list):
@@ -417,20 +620,18 @@ class EnvService:
         for env in affected:
             self._rewrite_compose(env)
             if env["use_cases"]:
-                self._recreate_use_cases(env)
+                self._apply_use_cases_live(env)
             else:
                 # The compose file no longer has the use-cases service
                 DockerService._run_cmd(f"docker rm -f {shlex.quote(env['project_name'] + '-use-cases')}")
         return True, f"Demo '{demo['name']}' eliminada"
 
     def _apply_use_case_settings(self, *case_ids: str) -> None:
-        """Rewrites every environment's use-cases.env and recreates the running use-cases containers that host any of case_ids."""
+        """Hands the new settings to every environment's use-cases container (each one carries the settings of all
+        cases), live when it's running. case_ids names the cases the change is about."""
         for env in self.list_environments():
-            if not (env.get("use_cases") and env.get("compose_file")):
-                continue
-            self._write_use_cases_env(os.path.dirname(env["compose_file"]), env["use_cases"])
-            if any(case_id in env["use_cases"] for case_id in case_ids):
-                self._recreate_use_cases(env)
+            if env.get("use_cases") and env.get("compose_file"):
+                self._apply_use_cases_live(env)
 
     def get_use_case_catalog(self) -> List[Dict[str, Any]]:
         """Use cases bundled in use-cases/cases/<id>/case.json, in display order."""
@@ -450,6 +651,8 @@ class EnvService:
                 "icon": meta.get("icon", ""),
                 "requires": meta.get("requires", []),
                 "order": meta.get("order", 100),
+                # Translations of name/description by language, from case.json (Spanish is the base text)
+                "i18n": meta.get("i18n", {}),
             })
         for demo in self.get_das_demos():
             catalog.append({
@@ -462,15 +665,6 @@ class EnvService:
                 "custom": True,
             })
         return sorted(catalog, key=lambda c: (c["order"], c["id"]))
-
-    def _case_folders(self, use_cases: List[str]) -> List[str]:
-        """ENABLED_CASES lists folders of use-cases/cases: custom demos are served by the das-demo folder."""
-        folders = []
-        for case_id in use_cases:
-            folder = "das-demo" if case_id.startswith("demo-") else case_id
-            if folder not in folders:
-                folders.append(folder)
-        return folders
 
     def _clean_use_cases(self, requested: Any) -> List[str]:
         """Keeps only known use case ids, in catalog order."""
@@ -517,18 +711,18 @@ class EnvService:
                 changed = True
         return changed
 
-    def _write_use_cases_env(self, target_dir: str, use_cases: List[str]) -> None:
-        """Writes use-cases.env; Firebase and Quadient Cloud secrets travel here (never in the compose file), only for the cases
-        that use them, along with the environment's branding."""
-        lines = ["# Generated by Studio Manager"]
-        if "push-inbox" in use_cases:
-            lines.extend(self._firebase_env_lines())
-        if any(case_id in use_cases for case_id in DAS_CASES):
-            lines.extend(self._das_env_lines())
-        demos = [d for d in self.get_das_demos() if d["id"] in use_cases]
+    def _use_cases_env_lines(self, target_dir: str) -> List[str]:
+        """Settings of every use case (Firebase, Quadient Cloud, custom demos) and the environment's branding, as
+        KEY=value lines. The container loads all its cases, so turning one on needs no restart."""
+        lines = self._firebase_env_lines() + self._das_env_lines() + self._ai_env_lines()
+        demos = self.get_das_demos()
         if demos:
             lines.append("DAS_DEMOS=" + base64.b64encode(json.dumps(demos).encode("utf-8")).decode("ascii"))
-        lines.extend(self._branding_env_lines(target_dir))
+        return lines + self._branding_env_lines(target_dir)
+
+    def _write_use_cases_env(self, target_dir: str, use_cases: List[str]) -> None:
+        """Writes use-cases.env (read when the container is created); secrets travel here, never in the compose file."""
+        lines = ["# Generated by Studio Manager"] + self._use_cases_env_lines(target_dir)
         path = os.path.join(target_dir, "use-cases.env")
         with open(path, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
@@ -562,6 +756,15 @@ class EnvService:
             "DAS_STATEMENTS_META_NAME=" + banking["statements_meta_name"],
             "DAS_STATEMENTS_META_VALUE=" + banking["statements_meta_value"],
         ]
+
+    def _ai_env_lines(self) -> List[str]:
+        if not os.path.exists(self.ai_file):
+            return []
+        ai = self._ai_settings()
+        keys = ("gemini_api_key", "gemini_model", "mcp_url", "mcp_token", "icm_folder",
+                "claude_token", "claude_model", "designer_shared_dir", "mode", "cloud_url", "cloud_client_id",
+                "cloud_refresh_token", "cloud_bt_folder", "cloud_folder")
+        return [f"AI_{k.upper()}={ai.get(k, '')}" for k in keys]
 
     def _branding_file(self, target_dir: str) -> str:
         return os.path.join(target_dir, "branding.json")
@@ -643,6 +846,114 @@ class EnvService:
             lines.append("BRAND_LOGO=" + branding["logo"])
         return lines
 
+    # Approximate memory each service takes once started (MB), and the download size of its image (GB)
+    SERVICE_MEMORY_MB = {"icm": 500, "postgres": 200, "scaler": 1000, "ips": 80, "interactive": 1000,
+                         "interactive-ips": 80, "kafka": 450, "ftp": 20, "use-cases": 60}
+    IMAGE_SIZE_GB = {"icm": 1.1, "scaler": 2.1, "ips": 2.0, "interactive": 4.6}
+
+    def check_resources(self, env_id: str) -> Tuple[bool, str, Dict[str, Any]]:
+        """Memory and disk an environment needs to start, against what this computer (or Docker Desktop's VM) has
+        free: available memory plus what the other demos release when they stop (only one runs at a time), and
+        free disk for the images it still has to download."""
+        env = next((e for e in self.list_environments() if e["id"] == env_id), None)
+        if not env:
+            return False, "Ambiente no encontrado", {}
+        services = ["icm", "postgres"]
+        if env.get("enable_scaler", True):
+            services += ["scaler", "ips"]
+        if env.get("enable_interactive", True):
+            services += ["interactive", "interactive-ips"]
+        if env.get("enable_kafka"):
+            services.append("kafka")
+        if env.get("enable_ftp"):
+            services.append("ftp")
+        if env.get("use_cases"):
+            services.append("use-cases")
+        needed_mb = sum(self.SERVICE_MEMORY_MB[s] for s in services)
+
+        available_mb = None
+        try:
+            with open("/proc/meminfo", encoding="utf-8") as f:
+                info = {line.split(":")[0]: int(line.split()[1]) for line in f if line.split()[1:2]}
+            available_mb = info.get("MemAvailable", 0) // 1024
+            total_mb = info.get("MemTotal", 0) // 1024
+        except (OSError, ValueError, IndexError):
+            total_mb = None
+        # Memory of running demo containers (this one included): stopping the others gives it back
+        released_mb = 0
+        code, out, _ = DockerService._run_cmd("docker stats --no-stream --format '{{.Name}}\t{{.MemUsage}}'", timeout=30)
+        if code == 0:
+            projects = {e["project_name"] for e in self.list_environments() if e.get("project_name")}
+            units = {"B": 1 / 1048576, "KiB": 1 / 1024, "MiB": 1, "GiB": 1024, "kB": 1 / 1000, "MB": 1, "GB": 1000}
+            for line in out.splitlines():
+                name, _, usage = line.partition("\t")
+                m = re.match(r"([\d.]+)\s*([A-Za-z]+)", usage.strip())
+                if m and any(name.startswith(p + "-") for p in projects):
+                    released_mb += float(m.group(1)) * units.get(m.group(2), 0)
+        free_disk_gb = round(shutil.disk_usage("/").free / 1024 ** 3, 1)
+        version = env.get("version") or ""
+        to_download = []
+        for image in sorted({"icm", "scaler", "ips", "interactive"} & set(services)):
+            code, _, _ = DockerService._run_cmd(
+                f"docker image inspect {shlex.quote(f'quadientdistribution.azurecr.io/flex/{image}:{version}')}", timeout=20)
+            if code != 0:
+                to_download.append(image)
+        download_gb = round(sum(self.IMAGE_SIZE_GB[i] for i in to_download), 1)
+        usable_mb = (available_mb + int(released_mb)) if available_mb is not None else None
+        warnings = []
+        if usable_mb is not None and usable_mb < needed_mb:
+            warnings.append("memory")
+        if download_gb and free_disk_gb < download_gb + 2:
+            warnings.append("disk")
+        return True, "", {
+            "needed_mb": needed_mb, "available_mb": available_mb, "released_mb": int(released_mb), "usable_mb": usable_mb,
+            "total_mb": total_mb, "free_disk_gb": free_disk_gb, "download_gb": download_gb, "warnings": warnings}
+
+    def _push_use_cases_runtime(self, env: Dict[str, Any]) -> bool:
+        """Hands the running use-cases container its current configuration without restarting it: writes
+        runtime/config.json inside it and waits until /api/health reports that version. False when the container
+        isn't running or its server is older than this feature (then it has to be recreated)."""
+        container = env["project_name"] + "-use-cases"
+        code, out, _ = DockerService._run_cmd(f"docker inspect --format='{{{{.State.Running}}}}' {shlex.quote(container)}")
+        if code != 0 or out.strip() != "true":
+            return False
+        values = {}
+        for line in self._use_cases_env_lines(os.path.dirname(env["compose_file"])):
+            key, _, value = line.partition("=")
+            values[key] = value
+        rev = str(time.time_ns())
+        payload = json.dumps({"rev": rev, "enabled": env.get("use_cases") or [], "env": values})
+        code, _, err = DockerService._run_cmd(
+            f"docker exec -i {shlex.quote(container)} sh -c "
+            + shlex.quote("mkdir -p /app/runtime && cat > /app/runtime/config.tmp && mv /app/runtime/config.tmp /app/runtime/config.json"),
+            input_data=payload, timeout=20)
+        if code != 0:
+            print(f"[use-cases] No se pudo copiar la configuración a {container}: {err}")
+            return False
+        probe = ("fetch('http://127.0.0.1:3000/api/health').then(r => r.json())"
+                 ".then(h => process.stdout.write(String(h.rev)), () => process.stdout.write(''))")
+        deadline = time.time() + 6
+        while time.time() < deadline:
+            time.sleep(0.5)
+            code, out, _ = DockerService._run_cmd(f"docker exec {shlex.quote(container)} node -e {shlex.quote(probe)}", timeout=10)
+            if code == 0 and out.strip() == rev:
+                return True
+        return False
+
+    def _apply_use_cases_live(self, env: Dict[str, Any], on_restart=None) -> str:
+        """Brings a running use-cases container up to date: "live" when it took the change without restarting,
+        "recreated" when it had to be recreated (older container), "" when it isn't running."""
+        self._write_use_cases_env(os.path.dirname(env["compose_file"]), env.get("use_cases") or [])
+        if self._push_use_cases_runtime(env):
+            return "live"
+        code, out, _ = DockerService._run_cmd(f"docker inspect --format='{{{{.State.Running}}}}' {shlex.quote(env['project_name'] + '-use-cases')}")
+        if code != 0 or out.strip() != "true":
+            return ""
+        if on_restart:
+            on_restart()
+        self._recreate_use_cases(env)
+        return "recreated"
+
     def _recreate_use_cases(self, env: Dict[str, Any]) -> None:
         """The container reads use-cases.env only when it is created, so a restart would keep the old values.
         A call that arrives while another one runs waits for it and then recreates again with the latest file."""
@@ -669,11 +980,14 @@ class EnvService:
     def get_progress(self, env_id: str) -> Optional[Dict[str, Any]]:
         with self._progress_lock:
             p = self._progress.get(env_id)
-            return dict(p) if p else None
+            return {**p, "log": list(p["log"])} if p and p.get("log") else (dict(p) if p else None)
 
-    def _set_progress(self, env_id: str, step: int, total: int, label: str):
+    def _set_progress(self, env_id: str, step: int, total: int, label: str, restarting: bool = False):
+        """restarting marks a step that restarts a container, which the Studio highlights so people know to wait."""
         with self._progress_lock:
-            self._progress[env_id] = {"step": step, "total": total, "label": label}
+            log = (self._progress.get(env_id) or {}).get("log")
+            self._progress[env_id] = {"step": step, "total": total, "label": label, **({"log": log} if log else {}),
+                                      **({"restarting": True} if restarting else {})}
 
     def _ensure_default_env(self):
         """Deprecated: environments are now created explicitly by the user."""
@@ -1034,6 +1348,43 @@ class EnvService:
         self._save_environments(envs)
         return True, "Ambiente creado exitosamente", new_env
 
+    def save_script(self, env_id: str, script: Any) -> Tuple[bool, str]:
+        """Demo script of an environment: {steps: [{text, link}], users: [{label, username, password}]}.
+        link is "case:<use case id>" (opens that use case) or an http(s) address; empty for none."""
+        envs = self.list_environments()
+        target = next((e for e in envs if e["id"] == env_id), None)
+        if not target:
+            return False, "Ambiente no encontrado"
+        if not isinstance(script, dict):
+            return False, "Guion inválido"
+
+        def text(value: Any, limit: int) -> str:
+            return str(value or "").strip()[:limit]
+
+        steps, users = script.get("steps") or [], script.get("users") or []
+        if not (isinstance(steps, list) and isinstance(users, list)) or len(steps) > 60 or len(users) > 20:
+            return False, "Guion inválido"
+        clean_steps = []
+        for step in steps:
+            if not isinstance(step, dict) or not text(step.get("text"), 300):
+                continue
+            link = text(step.get("link"), 500)
+            if link and not (re.match(r"^case:[a-z0-9-]{1,64}$", link) or re.match(r"^https?://[^\s\"'<>]{1,490}$", link, re.I)):
+                return False, f"Enlace inválido en el paso: {text(step.get('text'), 60)}"
+            clean_steps.append({"text": text(step.get("text"), 300), "link": link})
+        clean_users = []
+        for user in users:
+            if not isinstance(user, dict) or not text(user.get("username"), 120):
+                continue
+            clean_users.append({"label": text(user.get("label"), 60), "username": text(user.get("username"), 120),
+                                "password": text(user.get("password"), 120)})
+        if clean_steps or clean_users:
+            target["script"] = {"steps": clean_steps, "users": clean_users}
+        else:
+            target.pop("script", None)
+        self._save_environments(envs)
+        return True, "Guion guardado"
+
     def save_layout(self, env_id: str, layout: Optional[Dict[str, Any]]) -> Tuple[bool, str]:
         """Stores the services view design of an environment: positions of groups and layers
         ({nodes|zones: {key: {x,y,w,h}}}), the order of the use case tiles inside their group ([key]), its arrows ([{from, to, label, bidir, style, animate}]) and the groups
@@ -1116,8 +1467,13 @@ class EnvService:
                 start, end, label = edge.get("from"), edge.get("to"), text(edge.get("label"), 60)
                 if not (isinstance(start, str) and isinstance(end, str) and KEY_RE.match(start) and KEY_RE.match(end)) or label is None:
                     return None
-                out.append({"from": start, "to": end, "label": label, "bidir": bool(edge.get("bidir")),
-                            "style": "platform" if edge.get("style") == "platform" else "hub", "animate": bool(edge.get("animate"))})
+                clean_edge = {"from": start, "to": end, "label": label, "bidir": bool(edge.get("bidir")),
+                              "style": "platform" if edge.get("style") == "platform" else "hub", "animate": bool(edge.get("animate"))}
+                # Side each end is attached to; without it the side is worked out from the positions
+                for side_key in ("fromSide", "toSide"):
+                    if edge.get(side_key) in ("top", "right", "bottom", "left"):
+                        clean_edge[side_key] = edge[side_key]
+                out.append(clean_edge)
             return out
 
         layout = layout or {}
@@ -1277,16 +1633,74 @@ class EnvService:
                 DockerService.compose_up(original["compose_file"], original["env_file"], original["project_name"])
             return False, msg
 
-        # If environment is currently running, apply changes live with docker compose up
-        if is_running:
+        # If environment is currently running, apply changes live with docker compose up; the steps and the
+        # last lines of its output go to the progress the Studio shows while it waits
+        if not is_running:
+            self._save_environments(envs)
+            return True, "Ambiente y configuración de servicios actualizados correctamente"
+        # Use cases turned on or off, look & feel, name: the use-cases container takes them without restarting
+        containers_changed = any(original.get(k) != target.get(k) for k in (
+            "enable_interactive", "enable_scaler", "scaler_sharedfolder", "scaler_jobs_dir", "enable_kafka",
+            "enable_ftp", "demo_mode", "version")) or bool(original.get("use_cases")) != bool(target.get("use_cases"))
+        if not containers_changed:
+            self._save_environments(envs)
+            if not target.get("use_cases"):
+                return True, "Ambiente y configuración de servicios actualizados correctamente"
+            try:
+                self._set_progress(env_id, 1, 2, "Actualizando los casos de uso")
+                how = self._apply_use_cases_live(target, lambda: self._set_progress(
+                    env_id, 1, 2, "Reiniciando el contenedor de casos de uso: espera unos segundos", restarting=True))
+            finally:
+                with self._progress_lock:
+                    self._progress.pop(env_id, None)
+            if how == "recreated":
+                return True, "Casos de uso actualizados (se reinició su contenedor)"
+            return True, "Casos de uso actualizados sin reiniciar"
+        total = 3
+        try:
+            self._set_progress(env_id, 1, total, "Aplicando los cambios en los contenedores", restarting=True)
             if target.get("demo_mode"):
                 self._ensure_demo_mode_volume(target)
-            DockerService.compose_up(target["compose_file"], target["env_file"], target["project_name"])
-            if branding_changed and target.get("use_cases"):
-                self._recreate_use_cases(target)
-
+            ok, out = self._compose_up_logged(env_id, target)
+            if ok and target.get("use_cases"):
+                # compose recreates the container when its settings changed; otherwise it gets them live
+                self._apply_use_cases_live(target, lambda: self._set_progress(
+                    env_id, 2, total, "Reiniciando el contenedor de casos de uso: espera unos segundos", restarting=True))
+                self._set_progress(env_id, 2, total, "Esperando a que el portal de casos de uso arranque")
+                self._wait_running(f"{target['project_name']}-use-cases", 60)
+            self._set_progress(env_id, 3, total, "Listo")
+        finally:
+            with self._progress_lock:
+                self._progress.pop(env_id, None)
         self._save_environments(envs)
+        if not ok:
+            last = "\n".join(out.splitlines()[-6:])
+            return False, f"La configuración se guardó, pero Docker no pudo aplicar los cambios: {last}"
         return True, "Ambiente y configuración de servicios actualizados correctamente"
+
+    def _compose_up_logged(self, env_id: str, target: Dict[str, Any]) -> Tuple[bool, str]:
+        """docker compose up -d for the whole environment, keeping its last output lines in the progress."""
+        cmd = (f"docker compose --progress plain -f {shlex.quote(target['compose_file'])} -p {shlex.quote(target['project_name'])} "
+               f"--env-file {shlex.quote(target['env_file'])} up -d --remove-orphans")
+
+        def on_line(line: str) -> None:
+            with self._progress_lock:
+                progress = self._progress.get(env_id)
+                if progress is not None:
+                    progress["log"] = (progress.get("log") or [])[-11:] + [line[:200]]
+
+        code, out = DockerService.run_streaming(cmd, on_line, timeout=900, cwd=os.path.dirname(os.path.abspath(target["compose_file"])))
+        return code == 0, out
+
+    @staticmethod
+    def _wait_running(container: str, seconds: int) -> bool:
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            code, out, _ = DockerService._run_cmd(f"docker inspect --format='{{{{.State.Running}}}}' {shlex.quote(container)}")
+            if code == 0 and out.strip() == "true":
+                return True
+            time.sleep(1)
+        return False
 
     def _scaler_volume_targets(self, target: Dict[str, Any]) -> Dict[str, Optional[str]]:
         """Volume name -> host folder it must be bound to (None = Docker-managed)."""
@@ -1376,7 +1790,7 @@ class EnvService:
         if remove_volumes:
             vols = target.get("volumes", {})
             vol_names = set(vols.values()) if isinstance(vols, dict) else set()
-            for vol_type in ["pgdata", "icmdata", "filestore", "demomode", "sharedfolder", "jobsdir", "ftpdata"]:
+            for vol_type in ["pgdata", "icmdata", "filestore", "demomode", "sharedfolder", "jobsdir", "ftpdata", "usecasesdata"]:
                 vol_names.add(f"{project_name}_{vol_type}_{env_id}")
                 vol_names.add(f"{env_id}_{vol_type}_{env_id}")
 
@@ -1740,9 +2154,9 @@ class EnvService:
             target["initialized"] = True
             self._save_environments(envs)
 
-        # Pick up a Firebase key configured after the environment was created
-        if target.get("use_cases"):
-            self._write_use_cases_env(os.path.dirname(target["compose_file"]), target["use_cases"])
+        # An upgraded manager starts the environment with its current template (new mounts, variables, services);
+        # rendering also writes use-cases.env, which picks up settings made after the environment was created
+        self._rewrite_compose(target)
 
         # Start target environment
         self._set_progress(env_id, total, total, "Iniciando servicios")
@@ -2202,6 +2616,16 @@ class EnvService:
             depends = "\n    depends_on:\n      - kafka" if enable_kafka else ""
             # Scaler connectors created before the merge still post to http://push-inbox:3000
             aliases = "\n    networks:\n      default:\n        aliases:\n          - push-inbox" if "push-inbox" in use_cases else ""
+            # The AI document wizard leaves its sample data in Scaler's shared folder, where Designer (on this
+            # computer or in a VM that shares the folder) reads it; AI_SHARED_HOST_DIR is that folder on the host
+            shared = ""
+            # /app/data keeps what the cases save (the AI wizard's form library and Scaler endpoint)
+            uc_volumes = f"\n    volumes:\n      - usecasesdata_{env_id}:/app/data"
+            if enable_scaler:
+                shared_host = scaler_sharedfolder or (f"{custom_storage_dir}/sharedfolder" if custom_storage_dir
+                                                      else f"/var/lib/docker/volumes/{project_name}_sharedfolder_{env_id}/_data")
+                shared = f'\n      AI_SHARED_HOST_DIR: "{shared_host}"'
+                uc_volumes += f"\n      - sharedfolder_{env_id}:/sharedfolder"
             # Not published to any registry: built from the sources bundled in the manager image,
             # rebuilt on every start so an upgraded manager never runs stale use cases
             services.append(f"""  use-cases:
@@ -2214,7 +2638,10 @@ class EnvService:
       - use-cases.env
     environment:
       PORT: 3000
-      ENABLED_CASES: "{','.join(self._case_folders(use_cases))}"{kafka_env}{aliases}
+      ENABLED_CASES: "{','.join(use_cases)}"{kafka_env}{shared}{uc_volumes}{aliases}
+    extra_hosts:
+      # Inspire Designer's MCP server publishes its port on this computer
+      - "host.docker.internal:host-gateway"
     ports:
       - "{p_use_cases}:3000" """)
 
@@ -2332,6 +2759,10 @@ class EnvService:
             if enable_ftp:
                 vol_lines.append(f"""  ftpdata_{env_id}:
     name: {project_name}_ftpdata_{env_id}""")
+
+        if use_cases:
+            vol_lines.append(f"""  usecasesdata_{env_id}:
+    name: {project_name}_usecasesdata_{env_id}""")
 
         # Native Docker on SELinux hosts (Fedora/RHEL) blocks access to bind-mounted
         # host folders; disable labeling like the manager itself does.

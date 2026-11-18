@@ -506,8 +506,24 @@ router.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
+// Studio Manager changed the configuration without restarting the container: a new service account
+// needs Firebase Admin started again with it (the web config and VAPID key are read on every request)
+let appliedServiceAccount = process.env.FIREBASE_SERVICE_ACCOUNT_KEY || '';
+async function reload() {
+  const key = process.env.FIREBASE_SERVICE_ACCOUNT_KEY || '';
+  if (key === appliedServiceAccount) return;
+  appliedServiceAccount = key;
+  const adminSDK = require('firebase-admin');
+  await Promise.all(adminSDK.apps.map(app => app.delete()));
+  admin = null;
+  db = null;
+  messaging = null;
+  initFirebaseAdmin();
+}
+
 module.exports = {
   router,
+  reload,
   // Rutas que Scaler/aplicaciones externas ya usaban en la raíz del antiguo contenedor push-inbox
   legacyPaths: ['/api/inbox/', '/api/push/'],
   status() {

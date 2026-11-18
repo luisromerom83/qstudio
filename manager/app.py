@@ -2,9 +2,13 @@
 Quadient Inspire Flex - Demo & PoC Sandbox Studio
 Web Server & Management API
 """
+import html
 import json
 import os
+import re
 import sys
+import threading
+import time
 from datetime import datetime
 from flask import Flask, Response, render_template, request, jsonify, send_from_directory
 
@@ -13,6 +17,7 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE_DIR)
 
 from manager.services.acr_service import ACRService
+from manager.services.ai_service import AIService, CloudAuth, CloudAuthError
 from manager.services.docker_service import DockerService
 from manager.services.env_service import EnvService, VERTICAL_CATEGORIES
 from manager.i18n import resolve_lang, localize_payload
@@ -29,6 +34,19 @@ if not os.path.exists(ENV_FILE) and os.path.exists(os.path.join(BASE_DIR, ".quad
     ENV_FILE = os.path.join(BASE_DIR, ".quadient_credentials.env")
 
 env_service = EnvService(BASE_DIR)
+
+# Only reachable as localhost: the port is published on 127.0.0.1, and checking the Host header also stops a web
+# page from reaching the API by pointing its own domain at 127.0.0.1 (DNS rebinding).
+# STUDIO_ALLOWED_HOSTS adds names, comma separated.
+ALLOWED_HOSTS = {"localhost", "127.0.0.1", "[::1]"} | {
+    h.strip().lower() for h in os.environ.get("STUDIO_ALLOWED_HOSTS", "").split(",") if h.strip()}
+
+@app.before_request
+def only_local_hosts():
+    # Host without its port: "localhost:8090" -> "localhost", "[::1]:8090" -> "[::1]"
+    name = re.sub(r":\d+$", "", (request.host or "").lower())
+    if name not in ALLOWED_HOSTS:
+        return Response("Forbidden host", status=403, mimetype="text/plain")
 
 @app.after_request
 def localize_response(response):
@@ -61,6 +79,7 @@ def get_config():
         "firebase": env_service.get_firebase_status(),
         "das": env_service.get_das_status(),
         "banking": env_service.get_banking_settings(),
+        "ai": env_service.get_ai_settings(),
         "host": env_service.get_host_settings(),
         "use_cases": env_service.get_use_case_catalog(),
         "das_demos": env_service.get_das_demos(),
@@ -148,6 +167,101 @@ def update_banking_config():
     ok, msg = env_service.save_banking_settings(request.json or {})
     return jsonify({"success": ok, "message": msg, "banking": env_service.get_banking_settings()}), (200 if ok else 400)
 
+@app.route("/api/config/ai", methods=["POST"])
+def update_ai_config():
+    ok, msg = env_service.save_ai_settings(request.json or {})
+    return jsonify({"success": ok, "message": msg, "ai": env_service.get_ai_settings()}), (200 if ok else 400)
+
+@app.route("/api/config/ai/test-gemini", methods=["POST"])
+def test_gemini_config():
+    """Checks the typed API key, or the stored one when the field is left blank."""
+    data = request.json or {}
+    api_key = (data.get("gemini_api_key") or "").strip() or env_service.ai_secret("gemini_api_key")
+    ok, msg, models = AIService.test_gemini(api_key, (data.get("gemini_model") or "").strip())
+    return jsonify({"success": ok, "message": msg, "models": models})
+
+@app.route("/api/config/ai/test-mcp", methods=["POST"])
+def test_mcp_config():
+    data = request.json or {}
+    token = (data.get("mcp_token") or "").strip() or env_service.ai_secret("mcp_token")
+    ok, msg, info = AIService.test_mcp((data.get("mcp_url") or "").strip(), token)
+    return jsonify({"success": ok, "message": msg, "mcp": info})
+
+# Quadient Cloud sign-in of the AI wizard (cloud mode): Connect opens /connect in a pop-up, which sends the browser to
+# the tenant's login; the tenant comes back to /callback, which keeps the refresh token and tells the opener
+_cloud_pending: dict = {}
+_cloud_lock = threading.Lock()
+
+
+def _cloud_popup(ok: bool, message: str) -> Response:
+    payload = json.dumps({"type": "ai-cloud-auth", "ok": ok, "message": message}).replace("</", "<\\/")
+    page = f"""<!doctype html><html><head><meta charset="utf-8"><title>Quadient Cloud</title></head>
+<body style="font-family:sans-serif;padding:2rem;color:#0f172a"><p>{html.escape(message)}</p><script>
+try {{ window.opener && window.opener.postMessage({payload}, window.location.origin); }} catch (e) {{}}
+setTimeout(() => window.close(), {1500 if ok else 8000});
+</script></body></html>"""
+    return Response(page, mimetype="text/html")
+
+
+@app.route("/api/config/ai/cloud/connect", methods=["GET"])
+def ai_cloud_connect():
+    cloud_url = (request.args.get("cloud_url") or "").strip().rstrip("/")
+    if not re.match(r"^https://[A-Za-z0-9.-]+(:\d+)?$", cloud_url):
+        return _cloud_popup(False, "La URL de Quadient Cloud debe tener el formato https://<empresa>.quadientcloud.com")
+    redirect_uri = request.host_url.rstrip("/") + "/api/config/ai/cloud/callback"
+    try:
+        url, pending = CloudAuth.start(cloud_url, redirect_uri)
+    except CloudAuthError as e:
+        return _cloud_popup(False, str(e))
+    with _cloud_lock:
+        now = time.time()
+        for key in [k for k, v in _cloud_pending.items() if now - v["created"] > 900]:
+            del _cloud_pending[key]
+        _cloud_pending[pending["state"]] = {**pending, "created": now}
+    return Response(status=302, headers={"Location": url})
+
+
+@app.route("/api/config/ai/cloud/callback", methods=["GET"])
+def ai_cloud_callback():
+    with _cloud_lock:
+        pending = _cloud_pending.pop(request.args.get("state") or "", None)
+    if not pending:
+        return _cloud_popup(False, "La solicitud de inicio de sesión expiró; vuelve a pulsar Conectar.")
+    if request.args.get("error"):
+        detail = request.args.get("error_description") or request.args.get("error")
+        return _cloud_popup(False, f"Quadient Cloud no autorizó la conexión: {detail}")
+    try:
+        tokens = CloudAuth.finish(pending, request.args.get("code") or "")
+    except CloudAuthError as e:
+        return _cloud_popup(False, str(e))
+    account = CloudAuth.account(pending["cloud_url"], tokens["access_token"])
+    env_service.save_ai_cloud_connection(pending["cloud_url"], pending["client_id"], tokens["refresh_token"], account)
+    return _cloud_popup(True, f"Conectado a Quadient Cloud{': ' + account if account else ''}")
+
+
+@app.route("/api/config/ai/cloud/disconnect", methods=["POST"])
+def ai_cloud_disconnect():
+    env_service.save_ai_cloud_connection("", "", "", "")
+    return jsonify({"success": True, "message": "Quadient Cloud desconectado", "ai": env_service.get_ai_settings()})
+
+@app.route("/api/banking/users", methods=["GET"])
+def banking_users():
+    return jsonify({"success": True, **env_service.get_banking_users()})
+
+@app.route("/api/banking/users", methods=["POST"])
+def save_banking_user():
+    ok, msg = env_service.save_banking_user(request.get_json(silent=True) or {})
+    return jsonify({"success": ok, "message": msg}), (200 if ok else 400)
+
+@app.route("/api/banking/statements", methods=["POST"])
+def banking_statements():
+    ok, msg, data = env_service.generate_statements(request.get_json(silent=True) or {})
+    if not ok:
+        return jsonify({"success": False, "message": msg}), 400
+    name = f"estados-de-cuenta-{datetime.now().strftime('%Y%m%d-%H%M')}.json"
+    return Response(json.dumps(data, indent=2, ensure_ascii=False), mimetype="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
 @app.route("/api/config/das-demos", methods=["POST"])
 def save_das_demo():
     ok, msg = env_service.save_das_demo(request.json or {})
@@ -224,6 +338,11 @@ def update_environment(env_id):
         return jsonify({"success": True, "message": msg})
     return jsonify({"success": False, "message": msg}), 400
 
+@app.route("/api/environments/<env_id>/script", methods=["PUT"])
+def save_environment_script(env_id):
+    ok, msg = env_service.save_script(env_id, (request.get_json(silent=True) or {}).get("script"))
+    return jsonify({"success": ok, "message": msg}), (200 if ok else 400)
+
 @app.route("/api/environments/<env_id>/layout", methods=["PUT"])
 def save_environment_layout(env_id):
     ok, msg = env_service.save_layout(env_id, (request.json or {}).get("layout") or {})
@@ -241,6 +360,11 @@ def delete_environment(env_id):
     if ok:
         return jsonify({"success": True, "message": msg})
     return jsonify({"success": False, "message": msg}), 400
+
+@app.route("/api/environments/<env_id>/resources", methods=["GET"])
+def environment_resources(env_id):
+    ok, msg, info = env_service.check_resources(env_id)
+    return jsonify({"success": ok, "message": msg, "resources": info}), (200 if ok else 404)
 
 @app.route("/api/environments/<env_id>/activate", methods=["POST"])
 def activate_demo(env_id):

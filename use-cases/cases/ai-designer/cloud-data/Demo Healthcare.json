@@ -1,0 +1,201 @@
+{
+  "Clients": [
+    {
+      "ClientID": "ID123",
+      "Customer": {
+        "Salutation": "Sr.",
+        "FirstName": "José",
+        "MiddleName": "Luis",
+        "LastName": "Romero",
+        "FullName": "José Luis Romero",
+        "Gender": "M",
+        "CompanyName": "",
+        "TaxID": "ROMJ800101AB1",
+        "Email": "cliente@example.com",
+        "Phone": "+52 55 5555 0100",
+        "Mobile": "+52 55 5555 0199",
+        "Language": "es_mx",
+        "PreferredChannel": "Email"
+      },
+      "Address": {
+        "Line1": "Av. Paseo de la Reforma 222",
+        "Line2": "Piso 10",
+        "City": "Ciudad de México",
+        "State": "CDMX",
+        "ZipCode": "06600",
+        "Country": "México"
+      },
+      "Document": {
+        "Number": "SAL-2026-000123",
+        "Date": "2026-11-17",
+        "DueDate": "2026-12-17",
+        "Subject": "Información importante sobre su cuenta",
+        "Channel": "Print"
+      },
+      "Sender": {
+        "Name": "Ana Martínez",
+        "Title": "Gerente de Atención a Clientes",
+        "Email": "atencion@example.com",
+        "Phone": "800 123 4567",
+        "Branch": "Sucursal Reforma"
+      },
+      "Patient": {
+        "MemberID": "AF-778812",
+        "BirthDate": "1980-01-01",
+        "BloodType": "O+"
+      },
+      "HealthPlan": {
+        "Name": "Gastos Médicos Mayores Plus",
+        "GroupNumber": "GRP-2201",
+        "Insurer": "Salud Total",
+        "Deductible": 15000,
+        "Coinsurance": 0.1
+      },
+      "Appointment": {
+        "Date": "2026-11-25",
+        "Time": "10:30",
+        "Doctor": "Dra. Laura Gómez",
+        "Specialty": "Cardiología",
+        "Location": "Hospital Central, Consultorio 405",
+        "Instructions": "Presentarse 15 minutos antes en ayunas"
+      },
+      "Services": [
+        {
+          "Date": "2026-10-12",
+          "Code": "99213",
+          "Description": "Consulta de especialidad",
+          "Billed": 1800,
+          "Covered": 1620,
+          "PatientAmount": 180
+        },
+        {
+          "Date": "2026-10-12",
+          "Code": "93000",
+          "Description": "Electrocardiograma",
+          "Billed": 950,
+          "Covered": 855,
+          "PatientAmount": 95
+        }
+      ],
+      "Prescriptions": [
+        {
+          "Medication": "Losartán 50 mg",
+          "Dosage": "1 tableta",
+          "Frequency": "Cada 24 horas",
+          "Refills": 2
+        }
+      ],
+      "Free": {
+        "Text1": "Texto libre 1",
+        "Text2": "Texto libre 2",
+        "Text3": "Texto libre 3",
+        "Text4": "Texto libre 4",
+        "Text5": "Texto libre 5",
+        "Text6": "Texto libre 6",
+        "Text7": "Texto libre 7",
+        "Text8": "Texto libre 8",
+        "Text9": "Texto libre 9",
+        "Text10": "Texto libre 10",
+        "Text11": "Texto libre 11",
+        "Text12": "Texto libre 12",
+        "Text13": "Texto libre 13",
+        "Text14": "Texto libre 14",
+        "Text15": "Texto libre 15",
+        "Text16": "Texto libre 16",
+        "Text17": "Texto libre 17",
+        "Text18": "Texto libre 18",
+        "Text19": "Texto libre 19",
+        "Text20": "Texto libre 20",
+        "Number1": 10,
+        "Number2": 20,
+        "Number3": 30,
+        "Number4": 40,
+        "Number5": 50,
+        "Number6": 60,
+        "Number7": 70,
+        "Number8": 80,
+        "Number9": 90,
+        "Number10": 100,
+        "Amount1": 1250.5,
+        "Amount2": 2501,
+        "Amount3": 3751.5,
+        "Amount4": 5002,
+        "Amount5": 6252.5,
+        "Amount6": 7503,
+        "Amount7": 8753.5,
+        "Amount8": 10004,
+        "Amount9": 11254.5,
+        "Amount10": 12505,
+        "Date1": "2026-12-05",
+        "Date2": "2026-12-10",
+        "Date3": "2026-12-15",
+        "Date4": "2026-12-20",
+        "Date5": "2026-12-25",
+        "Flag1": true,
+        "Flag2": false,
+        "Flag3": true,
+        "Flag4": false,
+        "Flag5": true
+      },
+      "Items1": [
+        {
+          "Text1": "Fila 1 texto 1",
+          "Text2": "Fila 1 texto 2",
+          "Text3": "Fila 1 texto 3",
+          "Text4": "Fila 1 texto 4",
+          "Number1": 1,
+          "Number2": 2,
+          "Amount1": 100.25,
+          "Amount2": 200.5,
+          "Date1": "2026-11-01"
+        },
+        {
+          "Text1": "Fila 2 texto 1",
+          "Text2": "Fila 2 texto 2",
+          "Text3": "Fila 2 texto 3",
+          "Text4": "Fila 2 texto 4",
+          "Number1": 2,
+          "Number2": 4,
+          "Amount1": 200.5,
+          "Amount2": 401,
+          "Date1": "2026-11-02"
+        },
+        {
+          "Text1": "Fila 3 texto 1",
+          "Text2": "Fila 3 texto 2",
+          "Text3": "Fila 3 texto 3",
+          "Text4": "Fila 3 texto 4",
+          "Number1": 3,
+          "Number2": 6,
+          "Amount1": 300.75,
+          "Amount2": 601.5,
+          "Date1": "2026-11-03"
+        }
+      ],
+      "Items2": [
+        {
+          "Text1": "Fila 1 texto 1",
+          "Text2": "Fila 1 texto 2",
+          "Text3": "Fila 1 texto 3",
+          "Text4": "Fila 1 texto 4",
+          "Number1": 1,
+          "Number2": 2,
+          "Amount1": 100.25,
+          "Amount2": 200.5,
+          "Date1": "2026-11-01"
+        },
+        {
+          "Text1": "Fila 2 texto 1",
+          "Text2": "Fila 2 texto 2",
+          "Text3": "Fila 2 texto 3",
+          "Text4": "Fila 2 texto 4",
+          "Number1": 2,
+          "Number2": 4,
+          "Amount1": 200.5,
+          "Amount2": 401,
+          "Date1": "2026-11-02"
+        }
+      ]
+    }
+  ]
+}

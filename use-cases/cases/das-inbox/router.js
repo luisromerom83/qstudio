@@ -1,5 +1,6 @@
 const express = require('express');
 const crypto = require('crypto');
+const fs = require('fs');
 const path = require('path');
 
 /**
@@ -23,6 +24,34 @@ const path = require('path');
 const VENDOR_DIR = path.join(__dirname, 'public', 'vendor');
 // Front-end pieces both front ends use (account creation)
 const SHARED_DIR = path.join(__dirname, 'shared');
+
+// Quadient Cloud users seen signing in or registering here (and in the online banking), so Studio Manager can
+// list their user ids (the documents' subject) for sample data. Kept in runtime/, next to the live configuration.
+const KNOWN_USERS_FILE = path.join(__dirname, '..', '..', 'runtime', 'known-users.json');
+const knownUsers = new Map();
+try {
+  for (const u of JSON.parse(fs.readFileSync(KNOWN_USERS_FILE, 'utf8'))) if (u && u.subject) knownUsers.set(u.subject, u);
+} catch (err) { /* none yet */ }
+
+function rememberUser(subject, details) {
+  if (!subject) return;
+  const previous = knownUsers.get(subject) || {};
+  const clean = Object.fromEntries(Object.entries(details).filter(([, v]) => v));
+  knownUsers.set(subject, { ...previous, ...clean, subject, lastSeen: new Date().toISOString() });
+  try {
+    fs.mkdirSync(path.dirname(KNOWN_USERS_FILE), { recursive: true });
+    fs.writeFileSync(KNOWN_USERS_FILE, JSON.stringify([...knownUsers.values()], null, 2));
+  } catch (err) {
+    console.error('❌ No se pudo guardar la lista de usuarios:', err.message);
+  }
+}
+
+// Only from inside the container (Studio Manager asks through docker exec), never from a browser
+function localOnly(req, res, next) {
+  const ip = req.socket.remoteAddress || '';
+  if (ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1') return next();
+  res.status(403).json({ error: 'Solo disponible dentro del contenedor' });
+}
 
 function settings() {
   return {
@@ -116,6 +145,10 @@ async function cloudPasswordSignIn(cfg, provider, username, password) {
 function createDasRouter({ publicDir, cookieName, cookiePath }) {
   const router = express.Router();
 
+  router.get('/api/known-users', localOnly, (req, res) => {
+    res.json({ users: [...knownUsers.values()] });
+  });
+
   // The SDK reads CLOUD_URL, CLOUD_APP_ID and CLOUD_CLIENT_ID as globals; must be served before express.static
   router.get('/js/runtime-config.js', (req, res) => {
     const cfg = settings();
@@ -149,6 +182,7 @@ function createDasRouter({ publicDir, cookieName, cookiePath }) {
   }
 
   function startSession(res, data) {
+    rememberUser(data.subject, { username: data.username, ...(data.profile || {}) });
     const sid = crypto.randomBytes(24).toString('hex');
     sessions.set(sid, data);
     setCookie(res, sid, 12 * 3600);
@@ -219,7 +253,8 @@ function createDasRouter({ publicDir, cookieName, cookiePath }) {
     }
     try {
       const cloud = await cloudPasswordSignIn(cfg, provider, username, password);
-      res.json({ registered: true, user: startSession(res, { username, subject: cloud.subject, cloud }) });
+      const profile = { email, firstName: String(body.firstName || '').trim(), lastName: String(body.lastName || '').trim() };
+      res.json({ registered: true, user: startSession(res, { username, subject: cloud.subject, cloud, profile }) });
     } catch (err) {
       res.json({ registered: true, pending: true, message: 'Cuenta creada. Revisa tu correo para activarla y después inicia sesión.' });
     }
@@ -261,5 +296,7 @@ function status() {
 module.exports = {
   router: createDasRouter({ publicDir: path.join(__dirname, 'public'), cookieName: 'das_sid', cookiePath: '/das-inbox' }),
   status,
-  createDasRouter
+  createDasRouter,
+  knownUsers: () => [...knownUsers.values()],
+  localOnly
 };

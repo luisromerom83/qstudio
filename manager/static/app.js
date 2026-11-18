@@ -42,7 +42,8 @@ function verticalName(verticalId, fallback) {
 }
 
 function useCaseText(useCase, field) {
-  return tOr(`app.useCases.${useCase.id}.${field}`, useCase[field]);
+  const fromCase = ((useCase.i18n || {})[currentLang] || {})[field];
+  return tOr(`app.useCases.${useCase.id}.${field}`, fromCase || useCase[field]);
 }
 
 function statusLabel(status) {
@@ -164,6 +165,7 @@ async function checkConfigAndOnboarding() {
     renderFirebaseStatus(data.firebase);
     fillDasForm(data.das);
     fillBankingForm(data.banking);
+    fillAiForm(data.ai);
     hostSettings = data.host || null;
     fillHostForm();
     dasDemos = data.das_demos || [];
@@ -702,7 +704,7 @@ async function importIcmVariables(envId, input) {
 // ------------------------------------------------------------------------------
 // Settings backup: import a file made with "Export settings" (on this or another machine)
 // ------------------------------------------------------------------------------
-const SETTINGS_SECTIONS = ["azure", "firebase", "quadient_cloud", "banking", "custom_demos"];
+const SETTINGS_SECTIONS = ["azure", "firebase", "quadient_cloud", "banking", "ai_designer", "custom_demos"];
 
 async function handleImportSettings(input) {
   const file = input.files && input.files[0];
@@ -972,6 +974,180 @@ async function handleSaveDas(e) {
   }
 }
 
+// ------------------------------------------------------------------------------
+// AI document wizard: Claude, the Inspire Designer MCP server, the ICM folder (Gemini and Scaler: form and PDF, later)
+// ------------------------------------------------------------------------------
+const AI_SECRET_FIELDS = {
+  claude_token: "setting-ai-claude-token",
+  gemini_api_key: "setting-ai-gemini-key",
+  mcp_token: "setting-ai-mcp-token"
+};
+
+function fillAiForm(ai) {
+  if (!ai) return;
+  const set = (id, value) => { document.getElementById(id).value = value || ""; };
+  set("setting-ai-claude-model", ai.claude_model);
+  set("setting-ai-gemini-model", ai.gemini_model);
+  set("setting-ai-mcp-url", ai.mcp_url);
+  set("setting-ai-designer-dir", ai.designer_shared_dir);
+  set("setting-ai-icm-folder", ai.icm_folder);
+  set("setting-ai-cloud-url", ai.cloud_url);
+  set("setting-ai-cloud-bt-folder", ai.cloud_bt_folder);
+  set("setting-ai-cloud-folder", ai.cloud_folder);
+  document.querySelectorAll('input[name="ai-mode"]').forEach(r => { r.checked = r.value === (ai.mode || "designer"); });
+  aiSettings = ai;
+  renderAiMode();
+  Object.entries(AI_SECRET_FIELDS).forEach(([key, id]) => {
+    const el = document.getElementById(id);
+    el.value = "";
+    el.placeholder = ai[`has_${key}`] ? t("app.ai.secretSaved") : "";
+  });
+  const cloud = ai.mode === "cloud";
+  const missing = [
+    !ai.has_claude_token && t("app.ai.missing.claude"),
+    !cloud && !ai.mcp_url && t("app.ai.missing.mcp"),
+    cloud && !ai.cloud_connected && t("app.ai.missing.cloud"),
+    cloud && !(ai.cloud_bt_folder && ai.cloud_folder) && t("app.ai.missing.cloudFolders")
+  ].filter(Boolean);
+  document.getElementById("ai-status").textContent = ai.configured
+    ? t("app.ai.configured")
+    : t("app.ai.notConfigured", { missing: missing.join(", ") });
+}
+
+let aiSettings = null;
+
+function aiMode() {
+  const checked = document.querySelector('input[name="ai-mode"]:checked');
+  return checked ? checked.value : "designer";
+}
+
+// Designer fields or Quadient Cloud fields, by the chosen mode; the connection shows its account
+function renderAiMode() {
+  const mode = aiMode();
+  document.querySelectorAll("#ai-form [data-ai-mode]").forEach(el => { el.hidden = el.dataset.aiMode !== mode; });
+  const ai = aiSettings || {};
+  const urlChanged = document.getElementById("setting-ai-cloud-url").value.trim().replace(/\/+$/, "") !== (ai.cloud_url || "");
+  const connected = !!ai.cloud_connected && !urlChanged;
+  const account = document.getElementById("ai-cloud-account");
+  account.textContent = connected
+    ? t("app.ai.cloudConnected", { account: ai.cloud_account || ai.cloud_url })
+    : t(ai.cloud_connected && urlChanged ? "app.ai.cloudOtherTenant" : "app.ai.cloudNotConnected");
+  account.className = `text-[11px] ${connected ? "text-emerald-400" : "text-slate-400"}`;
+  document.getElementById("ai-cloud-disconnect").hidden = !ai.cloud_connected;
+}
+
+// The tenant's login opens in a pop-up; the callback page posts the result back here
+function connectCloud() {
+  const url = document.getElementById("setting-ai-cloud-url").value.trim().replace(/\/+$/, "");
+  if (!/^https:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(url)) {
+    showAlert("error", t("app.ai.cloudUrlInvalid"));
+    return document.getElementById("setting-ai-cloud-url").focus();
+  }
+  const popup = window.open(`/api/config/ai/cloud/connect?cloud_url=${encodeURIComponent(url)}`, "quadient-cloud-login",
+    "width=520,height=720");
+  if (!popup) showAlert("error", t("app.ai.cloudPopupBlocked"));
+}
+
+window.addEventListener("message", async e => {
+  if (e.origin !== window.location.origin || !e.data || e.data.type !== "ai-cloud-auth") return;
+  showAlert(e.data.ok ? "success" : "error", e.data.message);
+  if (!e.data.ok) return;
+  try {
+    const res = await fetch("/api/config");
+    const data = await res.json();
+    // The other fields keep what the user typed; only the connection is new
+    const typed = aiFormValues();
+    if (data.ai) {
+      aiSettings = data.ai;
+      fillAiForm({ ...data.ai, ...typed, cloud_url: data.ai.cloud_url });
+    }
+  } catch (_) { /* the form refreshes on the next visit */ }
+});
+
+async function disconnectCloud() {
+  if (!confirm(t("app.ai.cloudDisconnectConfirm"))) return;
+  try {
+    const res = await fetch("/api/config/ai/cloud/disconnect", { method: "POST" });
+    const data = await res.json();
+    showAlert(data.success ? "success" : "error", data.message);
+    if (data.success) fillAiForm({ ...data.ai, ...aiFormValues() });
+  } catch (err) {
+    showAlert("error", t("app.common.networkError", { error: err.message }));
+  }
+}
+
+function aiFormValues() {
+  const value = id => document.getElementById(id).value.trim();
+  const payload = {
+    mode: aiMode(),
+    cloud_url: value("setting-ai-cloud-url").replace(/\/+$/, ""),
+    cloud_bt_folder: value("setting-ai-cloud-bt-folder"),
+    cloud_folder: value("setting-ai-cloud-folder"),
+    claude_model: value("setting-ai-claude-model"),
+    gemini_model: value("setting-ai-gemini-model"),
+    mcp_url: value("setting-ai-mcp-url"),
+    designer_shared_dir: value("setting-ai-designer-dir"),
+    icm_folder: value("setting-ai-icm-folder")
+  };
+  Object.entries(AI_SECRET_FIELDS).forEach(([key, id]) => { payload[key] = value(id); });
+  return payload;
+}
+
+async function handleSaveAi(e) {
+  e.preventDefault();
+  try {
+    const res = await fetch("/api/config/ai", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(aiFormValues())
+    });
+    const data = await res.json();
+    showAlert(data.success ? "success" : "error", data.message);
+    if (data.success) fillAiForm(data.ai);
+  } catch (err) {
+    showAlert("error", t("app.common.networkError", { error: err.message }));
+  }
+}
+
+async function testGeminiConnection() {
+  const { gemini_api_key, gemini_model } = aiFormValues();
+  showAlert("info", t("app.ai.testing"));
+  try {
+    const res = await fetch("/api/config/ai/test-gemini", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ gemini_api_key, gemini_model })
+    });
+    const data = await res.json();
+    showAlert(data.success ? "success" : "error", data.message);
+    // The model field suggests the models this key can use
+    document.getElementById("ai-gemini-models").innerHTML =
+      (data.models || []).map(m => `<option value="${escapeHtml(m)}"></option>`).join("");
+  } catch (err) {
+    showAlert("error", t("app.common.networkError", { error: err.message }));
+  }
+}
+
+async function testMcpConnection() {
+  const { mcp_url, mcp_token } = aiFormValues();
+  const result = document.getElementById("ai-mcp-result");
+  result.textContent = "";
+  showAlert("info", t("app.ai.testing"));
+  try {
+    const res = await fetch("/api/config/ai/test-mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mcp_url, mcp_token })
+    });
+    const data = await res.json();
+    showAlert(data.success ? "success" : "error", data.message);
+    result.textContent = data.message;
+    result.className = `text-[10px] ${data.success ? "text-emerald-400" : "text-rose-400"}`;
+  } catch (err) {
+    showAlert("error", t("app.common.networkError", { error: err.message }));
+  }
+}
+
 async function testAcrConnection() {
   const reg = document.getElementById("setting-registry").value.trim();
   const user = document.getElementById("setting-username").value.trim();
@@ -1147,9 +1323,15 @@ function initProductHints() {
 
   const show = trigger => {
     const hint = PRODUCT_HINTS[trigger.dataset.productHint];
-    if (!hint) return;
+    if (hint) {
+      tip.innerHTML = `<p class="product-hint-title">${escapeHtml(hint.name)}</p>${["p1", "p2"].map(p => `<p>${escapeHtml(t(`app.hints.${hint.key}.${p}`))}</p>`).join("")}`;
+    } else if (trigger.dataset.hintText || trigger.dataset.hintPath) {
+      const { hintTitle, hintText, hintPath } = trigger.dataset;
+      tip.innerHTML = `${hintTitle ? `<p class="product-hint-title">${escapeHtml(hintTitle)}</p>` : ""}${hintText ? `<p>${escapeHtml(hintText)}</p>` : ""}${hintPath ? `<p class="product-hint-path">${escapeHtml(hintPath)}</p>` : ""}`;
+    } else {
+      return;
+    }
     current = trigger;
-    tip.innerHTML = `<p class="product-hint-title">${escapeHtml(hint.name)}</p>${["p1", "p2"].map(p => `<p>${escapeHtml(t(`app.hints.${hint.key}.${p}`))}</p>`).join("")}`;
     tip.hidden = false;
     trigger.setAttribute("aria-describedby", tip.id);
     const r = trigger.getBoundingClientRect();
@@ -1169,12 +1351,13 @@ function initProductHints() {
     tip.hidden = true;
   };
 
-  const triggerOf = e => e.target.closest?.("[data-product-hint]");
+  const triggerOf = e => e.target.closest?.("[data-product-hint], [data-hint-text], [data-hint-path]");
   document.addEventListener("mouseover", e => { const t = triggerOf(e); if (t && t !== current) show(t); });
   document.addEventListener("mouseout", e => { const t = triggerOf(e); if (t && !t.contains(e.relatedTarget)) hide(); });
   document.addEventListener("focusin", e => { const t = triggerOf(e); if (t) show(t); });
   document.addEventListener("focusout", e => { if (triggerOf(e)) hide(); });
-  document.addEventListener("click", e => { const t = triggerOf(e); if (t) { e.preventDefault(); show(t); } else hide(); });
+  // A product hint opens on click; a plain hint sits on a link (use case tile), which keeps working
+  document.addEventListener("click", e => { const t = triggerOf(e); if (t && t.dataset.productHint) { e.preventDefault(); show(t); } else hide(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape") hide(); });
   window.addEventListener("scroll", hide, true);
 }
@@ -1334,8 +1517,15 @@ async function fetchProgress(envId) {
 
 async function activateDemo(envId, exclusive = true) {
   if (busyEnvs.has(envId)) return;  // guard against double clicks
-  busyEnvs.set(envId, { kind: "activate", label: t("app.progress.preparing"), step: 0, total: 1 });
+  busyEnvs.set(envId, { kind: "activate", label: t("app.resources.checking"), step: 0, total: 1 });
   renderEnvironments();
+  if (!(await confirmResources(envId))) {
+    busyEnvs.delete(envId);
+    renderEnvironments();
+    return;
+  }
+  Object.assign(busyEnvs.get(envId), { label: t("app.progress.preparing") });
+  updateProgressUI(envId);
 
   const poller = setInterval(async () => {
     try {
@@ -1363,6 +1553,33 @@ async function activateDemo(envId, exclusive = true) {
     lastEnvSnapshot = "";
     await loadEnvironments();
   }
+}
+
+// Before starting: memory and disk this environment needs against what's free; a shortfall asks before going on
+async function confirmResources(envId) {
+  let r;
+  try {
+    const res = await fetch(`/api/environments/${encodeURIComponent(envId)}/resources`);
+    r = (await res.json()).resources;
+  } catch (err) {
+    return true;   // the check is a help, not a gate
+  }
+  if (!r || !r.warnings || !r.warnings.length) return true;
+  const gb = mb => (mb / 1024).toFixed(1);
+  const lines = [];
+  if (r.warnings.includes("memory")) {
+    lines.push(`<p>${t("app.resources.memory", { needed: gb(r.needed_mb), usable: gb(r.usable_mb), total: gb(r.total_mb || 0) })}</p>`);
+    lines.push(`<p class="text-slate-400">${t("app.resources.memoryHint")}</p>`);
+  }
+  if (r.warnings.includes("disk")) {
+    lines.push(`<p>${t("app.resources.disk", { download: r.download_gb, free: r.free_disk_gb })}</p>`);
+  }
+  const { action } = await openActionDialog({
+    title: t("app.resources.title"),
+    message: `<div class="space-y-2 text-sm">${lines.join("")}</div>`,
+    actions: [{ id: "go", label: t("app.resources.activateAnyway"), style: "primary", default: true }]
+  });
+  return action === "go";
 }
 
 function trackRemoteActivation(envId, progress) {
@@ -1937,10 +2154,22 @@ async function handleEditEnvSubmit(e) {
     branding: brandingPayload("edit")
   };
 
+  if (applyingEnvs.has(envId)) {
+    showAlert("info", t("app.task.busy", { name }));
+    return;
+  }
   // Close the modal window immediately upon clicking save
   closeModal("edit-env-modal");
 
-  showAlert("info", t("app.editEnv.updating", { name }));
+  // A running environment recreates its containers: a panel shows the step, the time and Docker's output until it ends
+  applyingEnvs.add(envId);
+  const panel = openTaskPanel(t("app.task.applying", { name }));
+  const poller = setInterval(async () => {
+    try {
+      const progress = await fetchProgress(envId);
+      if (progress) panel.update(progress);
+    } catch (_) { /* transient; next tick retries */ }
+  }, 1000);
   try {
     const res = await fetch(`/api/environments/${envId}`, {
       method: "PUT",
@@ -1948,16 +2177,89 @@ async function handleEditEnvSubmit(e) {
       body: JSON.stringify(payload)
     });
     const data = await res.json();
+    clearInterval(poller);
+    panel.done(data.success, data.message || (data.success ? t("app.editEnv.updated") : ""));
     if (data.success) {
       showAlert("success", data.message || t("app.editEnv.updated"));
-      await loadEnvironments();
-      renderServicesView();
     } else {
       showAlert("error", data.message);
     }
+    await loadEnvironments();
+    renderServicesView();
   } catch (err) {
+    clearInterval(poller);
+    panel.done(false, err.message);
     showAlert("error", t("app.common.error", { error: err.message }));
+  } finally {
+    applyingEnvs.delete(envId);
   }
+}
+
+// Floating panel (bottom right) for a long task: spinner, current step, elapsed time and the last output lines.
+// done(ok, message) shows the result; a success closes by itself after a few seconds, an error stays until closed.
+const applyingEnvs = new Set();
+function openTaskPanel(title) {
+  document.getElementById("task-panel")?.remove();
+  const panel = document.createElement("div");
+  panel.id = "task-panel";
+  panel.className = "task-panel";
+  panel.setAttribute("role", "status");
+  panel.setAttribute("aria-live", "polite");
+  panel.innerHTML = `
+    <div class="flex items-start gap-3">
+      <span data-role="icon" class="task-spinner" aria-hidden="true"></span>
+      <div class="min-w-0 flex-1">
+        <p class="text-sm font-semibold text-white">${escapeHtml(title)}</p>
+        <p data-role="label" class="text-xs text-slate-300 mt-0.5">${escapeHtml(t("app.progress.preparing"))}</p>
+      </div>
+      <span data-role="time" class="font-mono text-[11px] text-slate-500 whitespace-nowrap">0 s</span>
+      <button type="button" data-role="close" class="hidden text-slate-400 hover:text-white" aria-label="${escapeHtml(t("app.task.close"))}"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <div class="mt-3 h-1 rounded-full bg-slate-800 overflow-hidden"><div data-role="bar" class="task-bar is-indeterminate"></div></div>
+    <p data-role="hint" class="mt-2 text-[11px] text-slate-500">${escapeHtml(t("app.task.waitHint"))}</p>
+    <details data-role="log-box" class="mt-2 hidden">
+      <summary class="text-[11px] text-slate-400 cursor-pointer select-none">${escapeHtml(t("app.task.log"))}</summary>
+      <pre data-role="log" class="task-log"></pre>
+    </details>`;
+  document.body.appendChild(panel);
+  lucide.createIcons();
+  const $ = role => panel.querySelector(`[data-role="${role}"]`);
+  const started = Date.now();
+  const timer = setInterval(() => { $("time").textContent = `${Math.round((Date.now() - started) / 1000)} s`; }, 1000);
+  const close = () => { clearInterval(timer); panel.remove(); };
+  $("close").addEventListener("click", close);
+  return {
+    update(progress) {
+      if (progress.label) $("label").textContent = progress.label;
+      // A container is restarting: the panel turns amber and says so, the demo pages are briefly unavailable
+      panel.classList.toggle("is-restarting", Boolean(progress.restarting));
+      $("hint").textContent = t(progress.restarting ? "app.task.restartHint" : "app.task.waitHint");
+      if (progress.total) {
+        $("bar").classList.remove("is-indeterminate");
+        $("bar").style.width = `${Math.max(8, Math.round((progress.step || 0) / progress.total * 100))}%`;
+      }
+      if (Array.isArray(progress.log) && progress.log.length) {
+        $("log-box").classList.remove("hidden");
+        const log = $("log");
+        log.textContent = progress.log.join("\n");
+        log.scrollTop = log.scrollHeight;
+      }
+    },
+    done(ok, message) {
+      clearInterval(timer);
+      $("icon").className = ok ? "task-result is-ok" : "task-result is-error";
+      $("icon").innerHTML = `<i data-lucide="${ok ? "check" : "alert-triangle"}" class="w-4 h-4"></i>`;
+      $("label").textContent = message || (ok ? t("app.task.done") : t("app.task.failed"));
+      $("bar").classList.remove("is-indeterminate");
+      $("bar").style.width = "100%";
+      $("bar").classList.toggle("is-error", !ok);
+      $("hint").classList.add("hidden");
+      panel.classList.remove("is-restarting");
+      $("close").classList.remove("hidden");
+      lucide.createIcons();
+      if (ok) setTimeout(close, 5000);
+    }
+  };
 }
 
 function editSelectedEnvironment() {
@@ -2592,16 +2894,11 @@ function renderServicesView() {
         <div data-tiles class="grid grid-cols-1 ${useCaseCols} gap-4">
           ${envUseCases.length ? envUseCases.map(c => `
             <a data-node="uc-${escapeHtml(c.id)}" href="${escapeHtml(`${useCasesBaseUrl}/${c.id}/?lang=${currentLang}`)}" target="_blank" rel="noopener noreferrer"
-               class="use-case-tile group rounded-xl border-2 p-4 sm:p-5 flex items-start gap-4 transition ${useCasesUp ? "border-[#A35F78]/60 bg-slate-950/80 hover:border-[#A35F78] hover:bg-slate-950" : "border-slate-800 bg-slate-900/40 pointer-events-none opacity-60"}">
-              <span class="text-3xl sm:text-4xl leading-none" aria-hidden="true">${escapeHtml(c.icon || "📄")}</span>
-              <span class="min-w-0 flex-1 space-y-1.5">
-                <span class="block text-lg sm:text-xl font-black text-white leading-tight">${escapeHtml(useCaseText(c, "name"))}</span>
-                ${c.description ? `<span class="block text-xs text-slate-400 leading-relaxed">${escapeHtml(useCaseText(c, "description"))}</span>` : ""}
-                <span class="flex items-center gap-2 pt-1 text-[11px] font-mono text-rose-300">
-                  /${escapeHtml(c.id)}/
-                  <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"></i>
-                </span>
-              </span>
+               data-hint-title="${escapeHtml(useCaseText(c, "name"))}" data-hint-text="${escapeHtml(c.description ? useCaseText(c, "description") : "")}" data-hint-path="/${escapeHtml(c.id)}/"
+               class="use-case-tile group rounded-xl border-2 px-3.5 py-3 flex items-center gap-3 transition ${useCasesUp ? "border-[#A35F78]/60 bg-slate-950/80 hover:border-[#A35F78] hover:bg-slate-950" : "border-slate-800 bg-slate-900/40 pointer-events-none opacity-60"}">
+              <span class="text-2xl leading-none flex-shrink-0" aria-hidden="true">${escapeHtml(c.icon || "📄")}</span>
+              <span class="min-w-0 flex-1 text-sm sm:text-base font-bold text-white leading-snug">${escapeHtml(useCaseText(c, "name"))}</span>
+              <i data-lucide="arrow-up-right" class="w-4 h-4 flex-shrink-0 text-rose-300 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"></i>
             </a>`).join("") : `
             <p class="text-xs text-slate-500">${t("app.services.noUseCasesSelected")}</p>`}
         </div>
@@ -2657,6 +2954,9 @@ function renderServicesView() {
   ` : "";
 
   // ── MIDDLE: BACK-END — Scaler hub + ICM + Postgres ──
+  // The address to log in to ICM from Designer (host IP and published port), right under the title: the node box
+  // below can be cut short when the canvas keeps a smaller size for this node
+  const icmLogin = icm ? getServicePortInfo(icm, env).address : `${hostAddress()}:${env.ports?.icm || 30353}`;
   const renderIcmGroup = () => `
     <div data-node="icm" class="group-box rounded-2xl border-2 border-slate-700 overflow-hidden bg-slate-900/90 shadow-xl">
       <div class="bg-[#8b929d] text-slate-950 font-black tracking-widest text-center py-2 px-4 uppercase text-sm sm:text-base border-b-2 border-slate-700 select-none shadow-sm flex items-center justify-center gap-2">
@@ -2664,6 +2964,15 @@ function renderServicesView() {
         <span>ICM</span>
         ${productHint("icm")}
       </div>
+      ${icmLogin ? `
+        <div class="flex items-center justify-center gap-2 px-4 py-2 bg-sky-500/10 border-b border-sky-500/30 text-[11px]" title="${escapeHtml(t("app.host.connectHint"))}">
+          <i data-lucide="log-in" class="w-3.5 h-3.5 text-sky-300 flex-shrink-0"></i>
+          <span class="text-slate-300 flex-shrink-0">${t("app.services.icmLogin")}</span>
+          <span class="font-mono font-semibold text-sky-300 select-all truncate">${escapeHtml(icmLogin)}</span>
+          <button type="button" onclick="copyText('${escapeHtml(icmLogin)}')" class="p-0.5 rounded text-slate-400 hover:text-white flex-shrink-0" title="${escapeHtml(t("app.host.copy"))}" aria-label="${escapeHtml(t("app.host.copy"))}">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>` : ""}
       <div class="p-4 sm:p-5 bg-slate-900/60">
         ${renderNodeBox({
           title: "ICM (Inspire Configuration Manager)",
@@ -2888,10 +3197,16 @@ function renderServicesView() {
   }
 
   container.innerHTML = html;
+  decorateCollapsibles(env.id);
+  if (document.getElementById("script-drawer")) renderDemoScript();
   lucide.createIcons();
   requestAnimationFrame(() => {
     // A saved design (or one being edited) turns the tiers into a free canvas; otherwise the automatic layout
-    if (!applyArchitectureCanvas(env)) drawHubFlow();
+    const canvas = applyArchitectureCanvas(env);
+    // Custom elements only exist once the canvas is built
+    if (canvas) decorateCollapsibles(env.id);
+    if (canvas) redrawFlows();
+    else drawHubFlow();
   });
 }
 
@@ -2987,6 +3302,7 @@ window.addEventListener("resize", () => {
 // and then belong to the design, and custom groups stand for systems around Inspire (AWS, SAP, a CRM...).
 // ------------------------------------------------------------------------------
 const CANVAS_GRID = 10;
+const CONNECT_SIDES = ["top", "right", "bottom", "left"];
 const CANVAS_MIN_VIEWPORT = 1024;   // narrower screens keep the automatic, stacked layout
 const ZONE_META = {
   backend: { icon: "server", title: () => "Back-end" },
@@ -3032,7 +3348,7 @@ function layoutToolbarHtml(env) {
   const neutral = "bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700";
   const hint = editing ? t("app.layout.editingHint") : locked ? t("app.layout.lockedHint") : t("app.layout.autoHint");
   return `
-    <div class="hidden lg:flex flex-wrap items-center justify-between gap-2 ${editing ? "bg-sky-500/10 border border-sky-500/30 rounded-xl px-3 py-2" : ""}">
+    <div class="layout-toolbar hidden lg:flex flex-wrap items-center justify-between gap-2 ${editing ? "bg-sky-500/10 border border-sky-500/30 rounded-xl px-3 py-2" : ""}">
       <p class="text-[11px] ${editing ? "text-sky-200" : "text-slate-500"} flex items-center gap-1.5 max-w-3xl">
         <i data-lucide="${editing ? "move" : locked ? "lock" : "layout-grid"}" class="w-3.5 h-3.5 flex-shrink-0"></i>${hint}
       </p>
@@ -3040,10 +3356,15 @@ function layoutToolbarHtml(env) {
         ${editing ? `
           <span id="arch-group-selection" class="hidden">${button("group", t("app.layout.groupSelection", { count: 0 }), "groupSelectedElements()", "bg-emerald-600/20 text-emerald-200 border border-emerald-500/50 hover:bg-emerald-600/30")}</span>
           ${button("plus", t("app.layout.addGroup"), "openCustomGroupDialog()", "bg-slate-800 text-sky-200 border border-sky-500/40 hover:bg-slate-700")}
+          ${button("panel-right", t("app.layout.useCasesSide"), "useCasesToSide()", "bg-slate-800 text-sky-200 border border-sky-500/40 hover:bg-slate-700")}
           ${locked ? button("rotate-ccw", t("app.layout.reset"), "resetArchitectureLayout()", neutral) : ""}
           ${button("x", t("app.layout.cancel"), "cancelArchitectureLayout()", neutral)}
           ${button("lock", t("app.layout.lock"), "lockArchitectureLayout()", "bg-sky-600 hover:bg-sky-500 text-white border border-sky-500")}
-        ` : button("pencil-ruler", t(locked ? "app.layout.editAgain" : "app.layout.edit"), "editArchitectureLayout()", neutral)}
+        ` : `
+          ${button("list-checks", t("app.script.button"), "toggleDemoScript()", neutral)}
+          ${button("download", t("app.export.button"), "exportArchitecture()", neutral)}
+          ${button("presentation", t("app.present.button"), "startPresentation()", "bg-[#C2410C] hover:bg-[#9A3412] text-white border border-[#C2410C]")}
+          ${button("pencil-ruler", t(locked ? "app.layout.editAgain" : "app.layout.edit"), "editArchitectureLayout()", neutral)}`}
       </div>
     </div>`;
 }
@@ -3173,6 +3494,9 @@ function applyArchitectureCanvas(env) {
   stage.dataset.running = wrap.dataset.running;
   stage.innerHTML = `<svg id="arch-edges" class="arch-edges" aria-hidden="true"></svg>`;
   const handles = `<span class="arch-resize" data-resize title="${t("app.layout.resize")}"></span>`;
+  // Blue dots on the four sides: drag one onto another element or group to draw an arrow from that side
+  const connectors = ["top", "right", "bottom", "left"].map(side =>
+    `<span class="arch-connect is-${side}" data-connect="${side}" title="${t("app.layout.connect")}"></span>`).join("");
 
   const addZone = (key, icon, title, rect) => {
     const zone = document.createElement("section");
@@ -3188,7 +3512,7 @@ function applyArchitectureCanvas(env) {
             <button type="button" data-zone-edit class="arch-zone-edit" title="${t("app.layout.zoneEdit")}" aria-label="${t("app.layout.zoneEdit")}"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
           </span>` : ""}
       </header>
-      ${editing ? handles : ""}`;
+      ${editing ? handles + connectors : ""}`;
     layout.zones[key] = rect;
     stage.appendChild(zone);
     placeCanvasItem(zone, rect);
@@ -3213,7 +3537,7 @@ function applyArchitectureCanvas(env) {
       // Stopped environments dim their tiles and make them unclickable; while designing they must be grabbable
       el.classList.remove("pointer-events-none");
       el.setAttribute("draggable", "false");
-      el.insertAdjacentHTML("beforeend", `${handles}<span class="arch-connect" data-connect title="${t("app.layout.connect")}"></span>`);
+      el.insertAdjacentHTML("beforeend", handles + connectors);
     }
     layout.nodes[el.dataset.node] = rect;
     stage.appendChild(el);
@@ -3234,7 +3558,7 @@ function applyArchitectureCanvas(env) {
     tile.classList.remove("pointer-events-none");
     tile.classList.add("relative", "arch-tile");
     tile.setAttribute("draggable", "false");
-    tile.insertAdjacentHTML("beforeend", `<span class="arch-connect" data-connect title="${t("app.layout.connect")}"></span>`);
+    tile.insertAdjacentHTML("beforeend", connectors);
   });
   layout.tiles = tiles.map(tile => tile.dataset.node);
   Object.entries(layout.custom).forEach(([key, group]) => {
@@ -3328,6 +3652,7 @@ function zoneMembers(zoneKey) {
 
 function onCanvasPointerDown(e) {
   if (!layoutEditing || e.button !== 0) return;
+  if (e.target.closest("[data-collapse]")) return;   // collapse button: a click, not a drag
   // A click on the empty stage clears the selection
   if (!e.target.closest(".arch-item, [data-edge]") && canvasSelection.size) {
     canvasSelection.clear();
@@ -3478,10 +3803,20 @@ function startCanvasConnect(e, item) {
   };
   const targetAt = ev => {
     const el = document.elementFromPoint(ev.clientX, ev.clientY);
-    const node = el && el.closest("#arch-stage .use-case-tile, #arch-stage .arch-node");
+    const node = el && el.closest("#arch-stage .use-case-tile, #arch-stage .arch-node, #arch-stage .arch-zone");
     return node && node !== item ? node : null;
   };
-  canvasConnect = { from: item.dataset.key, ...at(e) };
+  const dotAt = ev => {
+    const el = document.elementFromPoint(ev.clientX, ev.clientY);
+    return el && el.closest("[data-connect]");
+  };
+  const nearestSide = (el, ev) => {
+    const r = el.getBoundingClientRect();
+    const gaps = { top: ev.clientY - r.top, bottom: r.bottom - ev.clientY, left: ev.clientX - r.left, right: r.right - ev.clientX };
+    return CONNECT_SIDES.reduce((best, side) => (gaps[side] < gaps[best] ? side : best), "top");
+  };
+  const side = CONNECT_SIDES.includes(handle.dataset.connect) ? handle.dataset.connect : "bottom";
+  canvasConnect = { from: item.dataset.key, side, ...at(e) };
   handle.setPointerCapture(e.pointerId);
   stage.classList.add("is-connecting");
   let hovered = null;
@@ -3507,7 +3842,9 @@ function startCanvasConnect(e, item) {
     canvasConnect = null;
     if (!target) return drawCanvasEdges();
     const edges = layoutEditing.draft.edges;
-    edges.push({ from, to: target.dataset.key, label: "", bidir: false, style: "hub", animate: false });
+    const dot = dotAt(ev);
+    const toSide = dot && dot.closest(".use-case-tile, .arch-node, .arch-zone") === target ? dot.dataset.connect : nearestSide(target, ev);
+    edges.push({ from, to: target.dataset.key, fromSide: side, toSide, label: "", bidir: false, style: "hub", animate: false });
     drawCanvasEdges();
     openEdgeDialog(edges.length - 1, true);
   };
@@ -3536,11 +3873,14 @@ function drawCanvasEdges() {
     const top = r.top - box.top;
     return { left, top, right: left + r.width, bottom: top + r.height, cx: left + r.width / 2, cy: top + r.height / 2 };
   };
-  const node = key => stage.querySelector(`.arch-node[data-key="${CSS.escape(key)}"], .use-case-tile[data-key="${CSS.escape(key)}"]`);
+  const node = key => stage.querySelector(`.arch-node[data-key="${CSS.escape(key)}"], .use-case-tile[data-key="${CSS.escape(key)}"], .arch-zone[data-key="${CSS.escape(key)}"]`);
   const running = stage.dataset.running === "true";
   const editing = stage.classList.contains("is-editing");
 
   const sides = (a, b) => {
+    const gapX = Math.max(b.left - a.right, a.left - b.right);
+    const gapY = Math.max(b.top - a.bottom, a.top - b.bottom);
+    if (gapX > 0 && gapX > gapY) return b.cx >= a.cx ? ["right", "left"] : ["left", "right"];
     if (b.top >= a.bottom) return ["bottom", "top"];
     if (b.bottom <= a.top) return ["top", "bottom"];
     return b.cx >= a.cx ? ["right", "left"] : ["left", "right"];
@@ -3557,7 +3897,9 @@ function drawCanvasEdges() {
     if (!from || !to || from === to) return;
     const a = rectOf(from);
     const b = rectOf(to);
-    const [sa, sb] = sides(a, b);
+    const [autoA, autoB] = sides(a, b);
+    const sa = CONNECT_SIDES.includes(edge.fromSide) ? edge.fromSide : autoA;
+    const sb = CONNECT_SIDES.includes(edge.toSide) ? edge.toSide : autoB;
     lines.push({ edge, index, a, sa, sb, toKey: edge.to, start: point(a, sa), end: point(b, sb) });
   });
   const bySide = new Map();
@@ -3575,24 +3917,30 @@ function drawCanvasEdges() {
     });
   });
 
-  const curve = (sx, sy, ax, ay, verticalStart) => {
-    const mx = (sx + ax) / 2;
-    const my = (sy + ay) / 2;
-    return verticalStart ? `M ${sx} ${sy} C ${sx} ${my}, ${ax} ${my}, ${ax} ${ay}` : `M ${sx} ${sy} C ${mx} ${sy}, ${mx} ${ay}, ${ax} ${ay}`;
+  // Each end leaves its side straight out: control points pushed outward from both sides
+  const OUT = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] };
+  const curve = (sx, sy, sa, ax, ay, sb) => {
+    const reach = (sa === "top" || sa === "bottom") && (sb === "top" || sb === "bottom") ? Math.abs(ay - sy) / 2
+      : (sa === "left" || sa === "right") && (sb === "left" || sb === "right") ? Math.abs(ax - sx) / 2
+      : Math.hypot(ax - sx, ay - sy) * 0.45;
+    const k = Math.max(30, reach);
+    const c1 = [sx + OUT[sa][0] * k, sy + OUT[sa][1] * k];
+    const c2 = [ax + OUT[sb][0] * k, ay + OUT[sb][1] * k];
+    // Bezier point at t = 0.5, where the label goes
+    const mid = [(sx + 3 * c1[0] + 3 * c2[0] + ax) / 8, (sy + 3 * c1[1] + 3 * c2[1] + ay) / 8];
+    return { d: `M ${sx} ${sy} C ${c1[0]} ${c1[1]}, ${c2[0]} ${c2[1]}, ${ax} ${ay}`, mid };
   };
   let paths = lines.map(l => {
     const { edge, index } = l;
     const { x: sx, y: sy } = l.start;
     const { x: ax, y: ay } = l.end;
-    const d = curve(sx, sy, ax, ay, l.sa === "top" || l.sa === "bottom");
+    const { d, mid } = curve(sx, sy, l.sa, ax, ay, l.sb);
     const style = edge.style === "platform" ? " is-platform" : "";
     const marker = style ? "hub-arrow-platform" : "hub-arrow";
     const hit = editing ? `<path d="${d}" class="arch-edge-hit" data-edge="${index}"><title>${escapeHtml(t("app.layout.edgeHint"))}</title></path>` : "";
     const path = `${hit}<path d="${d}" class="hub-flow-line${style}${edge.animate && running ? " is-running" : ""}" marker-end="url(#${marker})"${edge.bidir ? ` marker-start="url(#${marker})"` : ""} />`;
     if (!edge.label) return path;
-    // Both curves are symmetric, so t = 0.5 is the midpoint of the two ends
-    const mx = (sx + ax) / 2;
-    const my = (sy + ay) / 2;
+    const [mx, my] = mid;
     const w = edge.label.length * 6.6 + 18;
     return `${path}
       <g class="hub-flow-label${style}"${editing ? ` data-edge="${index}"` : ""}>
@@ -3605,8 +3953,8 @@ function drawCanvasEdges() {
   if (canvasConnect) {
     const from = node(canvasConnect.from);
     if (from) {
-      const r = rectOf(from);
-      paths += `<path d="M ${r.cx} ${r.cy} L ${canvasConnect.x} ${canvasConnect.y}" class="arch-edge-draft" marker-end="url(#hub-arrow-draft)" />`;
+      const p = point(rectOf(from), canvasConnect.side);
+      paths += `<path d="M ${p.x} ${p.y} L ${canvasConnect.x} ${canvasConnect.y}" class="arch-edge-draft" marker-end="url(#hub-arrow-draft)" />`;
     }
   }
 
@@ -3894,6 +4242,7 @@ function ungroupZone(key) {
   delete draft.zones[key];
   if (meta.custom) delete draft.zoneMeta[key];
   else draft.zoneMeta[key] = { hidden: true };
+  draft.edges = (draft.edges || []).filter(e => e.from !== key && e.to !== key);
   canvasSelection.clear();
   renderServicesView();
 }
@@ -4454,4 +4803,610 @@ function escapeHtml(str) {
     "'": '&#39;',
     '"': '&quot;'
   }[tag] || tag));
+}
+
+// Collapsible elements/services: a chevron in each header folds it down to its title. Per viewer and
+// environment (browser storage), so it changes how the view looks here, not the saved design
+const COLLAPSE_KEY = envId => `studio.collapsed.${envId}`;
+function collapsedNodes(envId) {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(COLLAPSE_KEY(envId)) || "[]"));
+  } catch (err) {
+    return new Set();
+  }
+}
+
+function decorateCollapsibles(envId) {
+  const collapsed = collapsedNodes(envId);
+  document.querySelectorAll("#services-grid .group-box[data-node]").forEach(box => {
+    const header = box.firstElementChild;
+    if (!header || header.querySelector(":scope > [data-collapse]")) return;
+    const folded = collapsed.has(box.dataset.node);
+    box.classList.toggle("is-collapsed", folded);
+    header.classList.add("has-collapse");
+    header.insertAdjacentHTML("afterbegin", `
+      <button type="button" data-collapse class="node-collapse" aria-expanded="${!folded}"
+        title="${escapeHtml(t(folded ? "app.services.expand" : "app.services.collapse"))}" aria-label="${escapeHtml(t(folded ? "app.services.expand" : "app.services.collapse"))}">
+        <i data-lucide="chevron-down" class="w-4 h-4"></i>
+      </button>`);
+  });
+  lucide.createIcons();
+}
+
+function redrawFlows() {
+  if (document.getElementById("arch-stage")) {
+    fitCanvasStage();
+    drawCanvasEdges();
+  } else {
+    drawHubFlow();
+  }
+}
+
+// Capture phase: runs before the editing stage swallows clicks
+document.addEventListener("click", e => {
+  const button = e.target.closest("[data-collapse]");
+  if (!button) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const box = button.closest(".group-box[data-node]");
+  const env = selectedServicesEnv();
+  if (!box || !env) return;
+  const folded = box.classList.toggle("is-collapsed");
+  button.setAttribute("aria-expanded", String(!folded));
+  const label = t(folded ? "app.services.expand" : "app.services.collapse");
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  const collapsed = collapsedNodes(env.id);
+  if (folded) collapsed.add(box.dataset.node);
+  else collapsed.delete(box.dataset.node);
+  try {
+    localStorage.setItem(COLLAPSE_KEY(env.id), JSON.stringify([...collapsed]));
+  } catch (err) { /* storage unavailable: only this view changes */ }
+  redrawFlows();
+}, true);
+
+// Editor shortcut: the use cases group becomes a column on the right and everything else is narrowed to fit
+// on its left (it only changes the draft: Cancelar discards it, Bloquear diseño keeps it)
+const SIDE_COLUMN = 360;
+function useCasesToSide() {
+  const stage = document.getElementById("arch-stage");
+  if (!layoutEditing || !canvasLayout || !stage || !canvasLayout.nodes["use-cases"]) return;
+  const draft = layoutEditing.draft;
+  const width = stage.clientWidth;
+  const others = Object.entries(canvasLayout.nodes).filter(([key]) => key !== "use-cases");
+  const zones = Object.entries(canvasLayout.zones);
+  const rects = [...others, ...zones].map(([, r]) => r);
+  if (!rects.length) return;
+  const minX = Math.min(...rects.map(r => r.x));
+  const maxX = Math.max(...rects.map(r => r.x + r.w));
+  const minY = Math.min(...rects.map(r => r.y));
+  const f = Math.min(1, (width - SIDE_COLUMN - 40) / Math.max(1, maxX - minX));
+  // Narrower boxes grow taller: settleCanvasDraft() makes the room once they are drawn
+  const map = r => ({ x: snapToGrid((r.x - minX) * f), y: snapToGrid(r.y - minY), w: snapToGrid(r.w * f), h: r.h || 0 });
+  draft.nodes = Object.fromEntries(others.map(([key, r]) => [key, map(r)]));
+  draft.zones = Object.fromEntries(zones.map(([key, r]) => [key, map(r)]));
+  draft.nodes["use-cases"] = { ...canvasLayout.nodes["use-cases"], x: snapToGrid(width - SIDE_COLUMN), y: 0, w: SIDE_COLUMN };
+  canvasSelection.clear();
+  renderServicesView();
+  // Once drawn with their real heights: groups grow around their elements and rows that overlap move down
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    settleCanvasDraft();
+    renderServicesView();
+  }));
+}
+
+function settleCanvasDraft() {
+  if (!layoutEditing) return;
+  const draft = layoutEditing.draft;
+  const height = key => document.querySelector(`#arch-stage .arch-node[data-key="${CSS.escape(key)}"]`)?.offsetHeight || draft.nodes[key].h || 0;
+  const members = Object.fromEntries(Object.keys(draft.zones).map(key => [key, zoneMembers(key)]));
+  const owned = new Set(Object.values(members).flatMap(m => [...m.nodes, ...m.zones]));
+  // Inside each group first: elements that now overlap the one above them move down
+  Object.values(members).forEach(m => {
+    const list = m.nodes.map(k => draft.nodes[k]).map((r, i) => ({ r, k: m.nodes[i] })).sort((p, q) => p.r.y - q.r.y);
+    list.forEach((item, i) => list.slice(0, i).forEach(prev => {
+      const overlapX = item.r.x < prev.r.x + prev.r.w && prev.r.x < item.r.x + item.r.w;
+      const limit = prev.r.y + height(prev.k) + 40;
+      if (overlapX && item.r.y < limit) item.r.y = Math.ceil(limit / CANVAS_GRID) * CANVAS_GRID;
+    }));
+  });
+  Object.entries(members).forEach(([key, m]) => {
+    const zone = draft.zones[key];
+    if (!m.nodes.length) return;
+    const bottom = Math.max(...m.nodes.map(k => draft.nodes[k].y + height(k)));
+    zone.h = Math.ceil((bottom + 20 - zone.y) / CANVAS_GRID) * CANVAS_GRID;
+  });
+  // Top-level boxes (groups and loose elements, not the side column), top to bottom: push down whatever overlaps
+  const blocks = [
+    ...Object.keys(draft.zones).filter(k => !owned.has(k)).map(k => ({ key: k, zone: true })),
+    ...Object.keys(draft.nodes).filter(k => k !== "use-cases" && !owned.has(k)).map(k => ({ key: k, zone: false }))
+  ].map(b => ({ ...b, r: b.zone ? draft.zones[b.key] : draft.nodes[b.key] })).sort((a, b) => a.r.y - b.r.y);
+  const bottomOf = b => b.r.y + (b.zone ? b.r.h : height(b.key));
+  const shift = (b, dy) => {
+    b.r.y += dy;
+    if (!b.zone) return;
+    members[b.key].nodes.forEach(k => { draft.nodes[k].y += dy; });
+    members[b.key].zones.forEach(k => { draft.zones[k].y += dy; });
+  };
+  // Each one sits 40px under the lowest box above it in its columns (down if it overlaps, up if it left a gap)
+  blocks.forEach((b, i) => {
+    const above = blocks.slice(0, i).filter(prev => b.r.x < prev.r.x + prev.r.w && prev.r.x < b.r.x + b.r.w);
+    if (!above.length) return;
+    const target = Math.ceil((Math.max(...above.map(bottomOf)) + 40) / CANVAS_GRID) * CANVAS_GRID;
+    shift(b, target - b.r.y);
+  });
+}
+
+// ── Presentation mode: the architecture alone, full screen, arrows moving, no controls ──
+function startPresentation() {
+  if (layoutEditing) cancelArchitectureLayout();
+  document.body.classList.add("is-presenting");
+  if (!document.getElementById("present-exit")) {
+    document.body.insertAdjacentHTML("beforeend", `
+      <button type="button" id="present-exit" onclick="stopPresentation()" class="present-exit">
+        <i data-lucide="minimize-2" class="w-4 h-4"></i>${escapeHtml(t("app.present.exit"))}
+      </button>`);
+    lucide.createIcons();
+  }
+  const done = () => { window.scrollTo(0, 0); renderServicesView(); };
+  if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+    document.documentElement.requestFullscreen().then(done, done);
+  } else {
+    done();
+  }
+}
+
+function stopPresentation() {
+  if (!document.body.classList.contains("is-presenting")) return;
+  document.body.classList.remove("is-presenting");
+  document.getElementById("present-exit")?.remove();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  renderServicesView();
+}
+
+// Leaving full screen (Esc) ends the presentation too
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement) stopPresentation();
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && document.body.classList.contains("is-presenting") && !document.fullscreenElement) stopPresentation();
+});
+
+// ── Export the architecture diagram as PNG, SVG or PDF (libraries loaded the first time) ──
+const EXPORT_LIBS = {
+  htmlToImage: "https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js",
+  jspdf: "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"
+};
+const loadedScripts = new Map();
+function loadScript(src) {
+  if (!loadedScripts.has(src)) {
+    loadedScripts.set(src, new Promise((resolve, reject) => {
+      const el = document.createElement("script");
+      el.src = src;
+      el.onload = resolve;
+      el.onerror = () => { loadedScripts.delete(src); reject(new Error(src)); };
+      document.head.appendChild(el);
+    }));
+  }
+  return loadedScripts.get(src);
+}
+
+async function exportArchitecture() {
+  const env = selectedServicesEnv();
+  const card = document.querySelector("#services-grid .architecture-canvas");
+  if (!env || !card) return;
+  const { action } = await openActionDialog({
+    title: t("app.export.title"),
+    message: `<p class="text-sm text-slate-300">${t("app.export.body")}</p>`,
+    actions: [
+      { id: "svg", label: "SVG", style: "secondary" },
+      { id: "pdf", label: "PDF", style: "secondary" },
+      { id: "png", label: "PNG", style: "primary", default: true }
+    ]
+  });
+  if (!["png", "svg", "pdf"].includes(action)) return;
+  showAlert("info", t("app.export.working"));
+  try {
+    await loadScript(EXPORT_LIBS.htmlToImage);
+    // Without the controls: toolbar, collapse arrows, logs and container buttons
+    document.body.classList.add("is-exporting");
+    // A design wider than the screen scrolls sideways: widen the card so the whole stage is in the picture
+    const scroller = card.querySelector(".arch-scroller");
+    const extra = scroller ? scroller.scrollWidth - scroller.clientWidth : 0;
+    if (extra > 0) card.style.width = `${card.offsetWidth + extra}px`;
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const options = {
+      backgroundColor: "#12161b",
+      pixelRatio: 2,
+      skipFonts: true,
+      filter: node => !(node.classList && (node.classList.contains("layout-toolbar") || node.classList.contains("node-collapse")))
+    };
+    const name = `arquitectura-${env.id}`;
+    if (action === "svg") {
+      download(await window.htmlToImage.toSvg(card, { ...options, pixelRatio: 1 }), `${name}.svg`);
+    } else {
+      if (action === "png") {
+        download(await window.htmlToImage.toPng(card, options), `${name}.png`);
+      } else {
+        // JPEG inside the PDF: a PNG this size would make a file of tens of MB
+        const jpg = await window.htmlToImage.toJpeg(card, { ...options, quality: 0.9 });
+        await loadScript(EXPORT_LIBS.jspdf);
+        const { jsPDF } = window.jspdf;
+        const w = card.offsetWidth;
+        const h = card.offsetHeight;
+        const pdf = new jsPDF({ orientation: w >= h ? "landscape" : "portrait", unit: "px", format: [w, h], hotfixes: ["px_scaling"] });
+        pdf.addImage(jpg, "JPEG", 0, 0, w, h);
+        pdf.save(`${name}.pdf`);
+      }
+    }
+    showAlert("success", t("app.export.done"));
+  } catch (err) {
+    showAlert("error", t("app.export.error", { error: err.message || String(err) }));
+  } finally {
+    document.body.classList.remove("is-exporting");
+    card.style.width = "";
+  }
+}
+
+function download(href, filename) {
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+// ── Demo script per environment: steps to tick off, links to its use cases and test users ──
+// The script is saved with the environment; the ticks are per viewer (browser storage) and reset at will.
+let scriptEditing = false;
+const SCRIPT_DONE_KEY = envId => `studio.script.${envId}.done`;
+function scriptDone(envId) {
+  try { return new Set(JSON.parse(localStorage.getItem(SCRIPT_DONE_KEY(envId)) || "[]")); } catch (err) { return new Set(); }
+}
+function saveScriptDone(envId, done) {
+  try { localStorage.setItem(SCRIPT_DONE_KEY(envId), JSON.stringify([...done])); } catch (err) { /* only this view */ }
+}
+
+function toggleDemoScript() {
+  const open = document.getElementById("script-drawer");
+  if (open) {
+    open.remove();
+    return;
+  }
+  scriptEditing = false;
+  document.body.insertAdjacentHTML("beforeend", `<aside id="script-drawer" class="script-drawer" aria-label="${escapeHtml(t("app.script.title"))}"></aside>`);
+  renderDemoScript();
+}
+
+function scriptLinkUrl(env, link) {
+  if (!link) return "";
+  if (link.startsWith("case:")) {
+    const base = `http://${window.location.hostname || "localhost"}:${env.ports?.use_cases || 3000}`;
+    return `${base}/${link.slice(5)}/?lang=${currentLang}`;
+  }
+  return link;
+}
+
+function renderDemoScript() {
+  const drawer = document.getElementById("script-drawer");
+  const env = selectedServicesEnv();
+  if (!drawer) return;
+  if (!env) {
+    drawer.remove();
+    return;
+  }
+  const script = env.script || { steps: [], users: [] };
+  const caseName = id => useCaseText(useCaseCatalog.find(c => c.id === id) || { id, name: id }, "name");
+  const head = `
+    <div class="flex items-start justify-between gap-2 pb-3 border-b border-slate-800">
+      <div class="min-w-0">
+        <p class="text-sm font-bold text-white flex items-center gap-2"><i data-lucide="list-checks" class="w-4 h-4 text-brand-400"></i>${escapeHtml(t("app.script.title"))}</p>
+        <p class="text-[11px] text-slate-400 truncate">${escapeHtml(env.name)}</p>
+      </div>
+      <div class="flex items-center gap-1">
+        ${scriptEditing ? "" : `
+          <button type="button" onclick="resetScriptTicks()" class="script-icon-btn" title="${escapeHtml(t("app.script.reset"))}" aria-label="${escapeHtml(t("app.script.reset"))}"><i data-lucide="rotate-ccw" class="w-4 h-4"></i></button>
+          <button type="button" onclick="editDemoScript()" class="script-icon-btn" title="${escapeHtml(t("app.script.edit"))}" aria-label="${escapeHtml(t("app.script.edit"))}"><i data-lucide="pencil" class="w-4 h-4"></i></button>`}
+        <button type="button" onclick="toggleDemoScript()" class="script-icon-btn" title="${escapeHtml(t("app.task.close"))}" aria-label="${escapeHtml(t("app.task.close"))}"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+    </div>`;
+
+  if (scriptEditing) {
+    const field = "w-full bg-slate-950 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-brand-500";
+    const linkSelect = link => {
+      const custom = link && !link.startsWith("case:");
+      return `
+        <select data-step-link class="${field}">
+          <option value="">${escapeHtml(t("app.script.noLink"))}</option>
+          ${(env.use_cases || []).map(id => `<option value="case:${escapeHtml(id)}" ${link === `case:${id}` ? "selected" : ""}>${escapeHtml(t("app.script.openCase", { name: caseName(id) }))}</option>`).join("")}
+          <option value="url" ${custom ? "selected" : ""}>${escapeHtml(t("app.script.customUrl"))}</option>
+        </select>
+        <input type="url" data-step-url placeholder="https://" value="${custom ? escapeHtml(link) : ""}" class="${field} font-mono ${custom ? "" : "hidden"}">`;
+    };
+    const stepRow = step => `
+      <div data-step-row class="script-edit-row space-y-1.5">
+        <div class="flex items-start gap-1.5">
+          <textarea data-step-text rows="2" maxlength="300" placeholder="${escapeHtml(t("app.script.stepPlaceholder"))}" class="${field}">${escapeHtml(step.text || "")}</textarea>
+          <div class="flex flex-col">
+            <button type="button" data-move="-1" class="script-icon-btn" aria-label="${escapeHtml(t("app.script.up"))}"><i data-lucide="chevron-up" class="w-3.5 h-3.5"></i></button>
+            <button type="button" data-move="1" class="script-icon-btn" aria-label="${escapeHtml(t("app.script.down"))}"><i data-lucide="chevron-down" class="w-3.5 h-3.5"></i></button>
+          </div>
+          <button type="button" data-remove class="script-icon-btn hover:!text-rose-400" aria-label="${escapeHtml(t("app.script.remove"))}"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+        </div>
+        ${linkSelect(step.link || "")}
+      </div>`;
+    const userRow = user => `
+      <div data-user-row class="grid grid-cols-[1fr_1fr_1fr_auto] gap-1.5 items-center">
+        <input type="text" data-user-label maxlength="60" placeholder="${escapeHtml(t("app.script.userLabel"))}" value="${escapeHtml(user.label || "")}" class="${field}">
+        <input type="text" data-user-name maxlength="120" placeholder="${escapeHtml(t("app.script.userName"))}" value="${escapeHtml(user.username || "")}" class="${field} font-mono">
+        <input type="text" data-user-pass maxlength="120" placeholder="${escapeHtml(t("app.script.userPass"))}" value="${escapeHtml(user.password || "")}" class="${field} font-mono">
+        <button type="button" data-remove class="script-icon-btn hover:!text-rose-400" aria-label="${escapeHtml(t("app.script.remove"))}"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+      </div>`;
+    drawer.innerHTML = `${head}
+      <div class="script-body space-y-4">
+        <section class="space-y-2">
+          <p class="script-section">${escapeHtml(t("app.script.steps"))}</p>
+          <div data-steps class="space-y-3">${(script.steps.length ? script.steps : [{}]).map(stepRow).join("")}</div>
+          <button type="button" data-add-step class="script-add"><i data-lucide="plus" class="w-3.5 h-3.5"></i>${escapeHtml(t("app.script.addStep"))}</button>
+        </section>
+        <section class="space-y-2">
+          <p class="script-section">${escapeHtml(t("app.script.users"))}</p>
+          <div data-users class="space-y-1.5">${script.users.map(userRow).join("")}</div>
+          <button type="button" data-add-user class="script-add"><i data-lucide="plus" class="w-3.5 h-3.5"></i>${escapeHtml(t("app.script.addUser"))}</button>
+        </section>
+      </div>
+      <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+        <button type="button" onclick="scriptEditing = false; renderDemoScript()" class="px-3 py-1.5 rounded-md text-xs font-medium ${DIALOG_BUTTON_STYLES.secondary}">${escapeHtml(t("app.common.cancel"))}</button>
+        <button type="button" onclick="saveDemoScript()" class="px-3 py-1.5 rounded-md text-xs font-semibold ${DIALOG_BUTTON_STYLES.primary}">${escapeHtml(t("app.script.save"))}</button>
+      </div>`;
+    drawer.onclick = ev => {
+      const btn = ev.target.closest("button");
+      if (!btn) return;
+      if (btn.matches("[data-add-step]")) {
+        drawer.querySelector("[data-steps]").insertAdjacentHTML("beforeend", stepRow({}));
+      } else if (btn.matches("[data-add-user]")) {
+        drawer.querySelector("[data-users]").insertAdjacentHTML("beforeend", userRow({}));
+      } else if (btn.matches("[data-remove]")) {
+        btn.closest("[data-step-row], [data-user-row]").remove();
+      } else if (btn.matches("[data-move]")) {
+        const row = btn.closest("[data-step-row]");
+        const sibling = btn.dataset.move === "-1" ? row.previousElementSibling : row.nextElementSibling;
+        if (sibling) (btn.dataset.move === "-1" ? sibling.before(row) : sibling.after(row));
+      } else {
+        return;
+      }
+      lucide.createIcons();
+    };
+    drawer.onchange = ev => {
+      if (!ev.target.matches("[data-step-link]")) return;
+      ev.target.nextElementSibling.classList.toggle("hidden", ev.target.value !== "url");
+    };
+    lucide.createIcons();
+    return;
+  }
+
+  const done = scriptDone(env.id);
+  const total = script.steps.length;
+  const progress = total ? `<span class="text-[11px] font-mono text-slate-400">${[...done].filter(i => i < total).length}/${total}</span>` : "";
+  drawer.onclick = null;
+  drawer.onchange = null;
+  drawer.innerHTML = `${head}
+    <div class="script-body space-y-5">
+      ${total || script.users.length ? "" : `
+        <div class="text-center py-6 space-y-3">
+          <p class="text-xs text-slate-400">${escapeHtml(t("app.script.empty"))}</p>
+          <button type="button" onclick="editDemoScript()" class="px-3 py-1.5 rounded-md text-xs font-semibold ${DIALOG_BUTTON_STYLES.primary}">${escapeHtml(t("app.script.write"))}</button>
+        </div>`}
+      ${total ? `
+        <section class="space-y-2">
+          <div class="flex items-center justify-between"><p class="script-section">${escapeHtml(t("app.script.steps"))}</p>${progress}</div>
+          <ol class="space-y-1.5">
+            ${script.steps.map((step, i) => {
+              const url = scriptLinkUrl(env, step.link);
+              return `
+                <li class="script-step ${done.has(i) ? "is-done" : ""}">
+                  <label class="flex items-start gap-2.5 min-w-0 flex-1 cursor-pointer">
+                    <input type="checkbox" data-step="${i}" ${done.has(i) ? "checked" : ""} class="mt-0.5 accent-[#C2410C] w-4 h-4 flex-shrink-0">
+                    <span class="text-[11px] font-mono text-slate-500 mt-0.5">${i + 1}.</span>
+                    <span class="script-step-text text-xs leading-relaxed whitespace-pre-line">${escapeHtml(step.text)}</span>
+                  </label>
+                  ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="script-open" title="${escapeHtml(step.link.startsWith("case:") ? caseName(step.link.slice(5)) : url)}">${escapeHtml(t("app.common.open"))}<i data-lucide="arrow-up-right" class="w-3 h-3"></i></a>` : ""}
+                </li>`;
+            }).join("")}
+          </ol>
+        </section>` : ""}
+      ${script.users.length ? `
+        <section class="space-y-2">
+          <p class="script-section">${escapeHtml(t("app.script.users"))}</p>
+          <div class="space-y-1.5">
+            ${script.users.map(u => `
+              <div class="script-user">
+                ${u.label ? `<p class="text-[11px] font-semibold text-slate-300">${escapeHtml(u.label)}</p>` : ""}
+                <div class="flex items-center gap-2 text-xs font-mono">
+                  <span class="truncate text-slate-100">${escapeHtml(u.username)}</span>
+                  <button type="button" onclick="copyText(${escapeHtml(JSON.stringify(u.username))})" class="script-icon-btn" aria-label="${escapeHtml(t("app.common.copy"))}"><i data-lucide="copy" class="w-3 h-3"></i></button>
+                  ${u.password ? `<span class="text-slate-500">·</span><span class="truncate text-slate-300">${escapeHtml(u.password)}</span>
+                  <button type="button" onclick="copyText(${escapeHtml(JSON.stringify(u.password))})" class="script-icon-btn" aria-label="${escapeHtml(t("app.common.copy"))}"><i data-lucide="copy" class="w-3 h-3"></i></button>` : ""}
+                </div>
+              </div>`).join("")}
+          </div>
+        </section>` : ""}
+    </div>`;
+  drawer.querySelectorAll("[data-step]").forEach(box => box.addEventListener("change", () => {
+    const set = scriptDone(env.id);
+    const i = Number(box.dataset.step);
+    if (box.checked) set.add(i); else set.delete(i);
+    saveScriptDone(env.id, set);
+    renderDemoScript();
+  }));
+  lucide.createIcons();
+}
+
+function editDemoScript() {
+  scriptEditing = true;
+  renderDemoScript();
+}
+
+function resetScriptTicks() {
+  const env = selectedServicesEnv();
+  if (!env) return;
+  saveScriptDone(env.id, new Set());
+  renderDemoScript();
+}
+
+async function saveDemoScript() {
+  const env = selectedServicesEnv();
+  const drawer = document.getElementById("script-drawer");
+  if (!env || !drawer) return;
+  const steps = Array.from(drawer.querySelectorAll("[data-step-row]")).map(row => {
+    const choice = row.querySelector("[data-step-link]").value;
+    return {
+      text: row.querySelector("[data-step-text]").value.trim(),
+      link: choice === "url" ? row.querySelector("[data-step-url]").value.trim() : choice
+    };
+  }).filter(step => step.text);
+  const users = Array.from(drawer.querySelectorAll("[data-user-row]")).map(row => ({
+    label: row.querySelector("[data-user-label]").value.trim(),
+    username: row.querySelector("[data-user-name]").value.trim(),
+    password: row.querySelector("[data-user-pass]").value.trim()
+  })).filter(user => user.username);
+  try {
+    const res = await fetch(`/api/environments/${encodeURIComponent(env.id)}/script`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ script: { steps, users } })
+    });
+    const data = await res.json();
+    if (!data.success) return showAlert("error", data.message);
+    env.script = steps.length || users.length ? { steps, users } : undefined;
+    // The ticks follow the step numbers: a rewritten script starts clean
+    saveScriptDone(env.id, new Set());
+    scriptEditing = false;
+    renderDemoScript();
+    showAlert("success", data.message);
+  } catch (err) {
+    showAlert("error", t("app.common.error", { error: err.message }));
+  }
+}
+
+// ── Sample statements for the online banking: users of Quadient Cloud -> monthly statements JSON ──
+async function openStatementsDialog() {
+  document.getElementById("statements-dialog")?.remove();
+  const field = "bg-slate-950 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-brand-500";
+  document.body.insertAdjacentHTML("beforeend", `
+    <dialog id="statements-dialog" class="bg-slate-900 border border-slate-800 text-slate-100 rounded-2xl shadow-2xl p-0 w-full max-w-2xl backdrop:bg-black/70">
+      <div class="p-6 space-y-4">
+        <div>
+          <h2 class="text-base font-bold text-white">${escapeHtml(t("app.statements.title"))}</h2>
+          <p class="text-xs text-slate-400 mt-1">${escapeHtml(t("app.statements.intro"))}</p>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-slate-300">${escapeHtml(t("app.statements.users"))}</span>
+          <label class="text-[11px] text-slate-400 flex items-center gap-1.5"><input type="checkbox" data-all class="accent-[#C2410C]">${escapeHtml(t("app.statements.all"))}</label>
+        </div>
+        <div data-list class="max-h-72 overflow-y-auto space-y-1.5 pr-1"><p class="text-xs text-slate-500">${escapeHtml(t("app.statements.loading"))}</p></div>
+        <div class="grid grid-cols-[1.4fr_1fr_auto] gap-2">
+          <input type="text" data-new-id maxlength="120" placeholder="${escapeHtml(t("app.statements.userId"))}" class="${field} font-mono">
+          <input type="text" data-new-name maxlength="120" placeholder="${escapeHtml(t("app.statements.name"))}" class="${field}">
+          <button type="button" data-add class="px-3 py-1.5 rounded-md text-xs font-semibold ${DIALOG_BUTTON_STYLES.secondary}">${escapeHtml(t("app.statements.add"))}</button>
+        </div>
+        <div class="flex items-center gap-2 text-xs text-slate-300">
+          <span>${escapeHtml(t("app.statements.months"))}</span>
+          <select data-months class="${field}">${[1, 3, 6, 12].map(n => `<option value="${n}" ${n === 3 ? "selected" : ""}>${n}</option>`).join("")}</select>
+        </div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+          <button type="button" data-cancel class="px-3.5 py-2 rounded-md text-sm font-medium ${DIALOG_BUTTON_STYLES.secondary}">${escapeHtml(t("app.common.cancel"))}</button>
+          <button type="button" data-generate class="px-3.5 py-2 rounded-md text-sm font-medium ${DIALOG_BUTTON_STYLES.primary}">${escapeHtml(t("app.statements.generate"))}</button>
+        </div>
+      </div>
+    </dialog>`);
+  const dlg = document.getElementById("statements-dialog");
+  const $ = sel => dlg.querySelector(sel);
+  let users = [];
+  const draw = (running) => {
+    const list = $("[data-list]");
+    if (!users.length) {
+      list.innerHTML = `<p class="text-xs text-slate-500">${escapeHtml(t(running ? "app.statements.noneSeen" : "app.statements.noneRunning"))}</p>`;
+      return;
+    }
+    list.innerHTML = users.map(u => `
+      <label class="flex items-center gap-3 px-3 py-2 rounded-lg border border-slate-800 bg-slate-950/60 cursor-pointer">
+        <input type="checkbox" data-user="${escapeHtml(u.userId)}" checked class="accent-[#C2410C] w-4 h-4">
+        <span class="min-w-0 flex-1">
+          <span class="block text-xs font-semibold text-slate-100 truncate">${escapeHtml(u.name || u.username || u.userId)}${u.email ? ` <span class="font-normal text-slate-400">· ${escapeHtml(u.email)}</span>` : ""}</span>
+          <span class="block text-[11px] font-mono text-slate-400 truncate">${escapeHtml(u.userId)}</span>
+        </span>
+        <span class="text-[10px] px-1.5 py-0.5 rounded border ${u.source === "manual" ? "border-sky-500/40 text-sky-300" : "border-emerald-500/40 text-emerald-300"}">${escapeHtml(t(u.source === "manual" ? "app.statements.manual" : "app.statements.seen"))}</span>
+        ${u.source === "manual" ? `<button type="button" data-remove="${escapeHtml(u.userId)}" class="script-icon-btn hover:!text-rose-400" aria-label="${escapeHtml(t("app.script.remove"))}"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ""}
+      </label>`).join("");
+    $("[data-all]").checked = true;
+    lucide.createIcons();
+  };
+  const load = async () => {
+    try {
+      const data = await (await fetch("/api/banking/users")).json();
+      users = data.users || [];
+      draw(data.running > 0);
+    } catch (err) {
+      $("[data-list]").innerHTML = `<p class="text-xs text-rose-300">${escapeHtml(t("app.common.error", { error: err.message }))}</p>`;
+    }
+  };
+  const saveUser = async body => {
+    const res = await fetch("/api/banking/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json();
+    if (!data.success) showAlert("error", data.message);
+    await load();
+  };
+  dlg.addEventListener("click", async ev => {
+    if (ev.target === dlg || ev.target.closest("[data-cancel]")) return dlg.close();
+    const remove = ev.target.closest("[data-remove]");
+    if (remove) {
+      ev.preventDefault();
+      return saveUser({ userId: remove.dataset.remove, remove: true });
+    }
+    if (ev.target.closest("[data-add]")) {
+      const userId = $("[data-new-id]").value.trim();
+      if (!userId) return $("[data-new-id]").focus();
+      await saveUser({ userId, name: $("[data-new-name]").value.trim() });
+      $("[data-new-id]").value = "";
+      $("[data-new-name]").value = "";
+      return;
+    }
+    if (ev.target.closest("[data-generate]")) {
+      const chosen = new Set(Array.from(dlg.querySelectorAll("[data-user]:checked")).map(b => b.dataset.user));
+      const picked = users.filter(u => chosen.has(u.userId)).map(u => ({ userId: u.userId, name: u.name || u.username || "", email: u.email || "" }));
+      if (!picked.length) return showAlert("error", t("app.statements.pickOne"));
+      const button = ev.target.closest("[data-generate]");
+      button.disabled = true;
+      try {
+        const res = await fetch("/api/banking/statements", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ users: picked, months: Number($("[data-months]").value) })
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.message || `HTTP ${res.status}`);
+        }
+        const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "estados-de-cuenta.json";
+        const url = URL.createObjectURL(await res.blob());
+        download(url, name);
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        showAlert("success", t("app.statements.done", { count: picked.length }));
+        dlg.close();
+      } catch (err) {
+        showAlert("error", err.message);
+      } finally {
+        button.disabled = false;
+      }
+    }
+  });
+  dlg.querySelector("[data-all]").addEventListener("change", e => {
+    dlg.querySelectorAll("[data-user]").forEach(b => { b.checked = e.target.checked; });
+  });
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.showModal();
+  lucide.createIcons();
+  load();
 }
