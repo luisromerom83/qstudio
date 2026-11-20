@@ -783,6 +783,48 @@ async function loadInspireVersions(force = false) {
   renderVersionEnvs();
 }
 
+// New environment: the version comes from the list published in Azure (complete versions first, the newest selected);
+// when Azure cannot be read the field takes a typed version instead
+async function renderNewEnvVersions() {
+  const select = document.getElementById("new-env-version");
+  const text = document.getElementById("new-env-version-text");
+  const hint = document.getElementById("new-env-version-hint");
+  if (!select || !text) return;
+  const showList = list => {
+    select.hidden = !list;
+    select.required = !!list;
+    text.hidden = !!list;
+    text.required = !list;
+  };
+  if (!inspireVersions) {
+    select.disabled = true;
+    hint.textContent = t("app.versions.loading");
+    try {
+      const res = await fetch("/api/inspire-versions");
+      const data = await res.json();
+      inspireVersions = data.success ? data.versions : [];
+      inspireVersionsError = data.success ? "" : data.message;
+    } catch (err) {
+      inspireVersions = [];
+      inspireVersionsError = err.message;
+    }
+    select.disabled = false;
+  }
+  const complete = (inspireVersions || []).filter(v => !v.missing.length);
+  if (!complete.length) {
+    showList(false);
+    hint.textContent = t("app.newEnv.versionTyped", { error: inspireVersionsError || "—" });
+    return;
+  }
+  showList(true);
+  select.innerHTML = inspireVersions.map(v => {
+    const label = v.missing.length ? `${v.version} — ${t("app.versions.missing", { list: v.missing.join(", ") })}` : v.version;
+    return `<option value="${escapeHtml(v.version)}" ${v.missing.length ? "disabled" : ""}>${escapeHtml(label)}</option>`;
+  }).join("");
+  select.value = complete[0].version;
+  hint.textContent = t("app.newEnv.versionHint");
+}
+
 function renderVersionEnvs() {
   const list = document.getElementById("versions-envs");
   const status = document.getElementById("versions-status");
@@ -1276,6 +1318,7 @@ function progressBlock(envId, busy) {
 }
 
 function updateProgressUI(envId) {
+  renderServicesBusy();
   const busy = busyEnvs.get(envId);
   const box = document.getElementById(`progress-${envId}`);
   if (!busy || !box || busy.kind !== "activate") return;
@@ -1381,6 +1424,7 @@ function serviceLink(label, url, port, enabled, product) {
 }
 
 function renderEnvironments() {
+  renderServicesBusy();
   const container = document.getElementById("environments-grid");
   container.innerHTML = "";
 
@@ -1515,9 +1559,9 @@ async function fetchProgress(envId) {
   return data.progress;
 }
 
-async function activateDemo(envId, exclusive = true) {
+async function activateDemo(envId, exclusive = true, { restart = false } = {}) {
   if (busyEnvs.has(envId)) return;  // guard against double clicks
-  busyEnvs.set(envId, { kind: "activate", label: t("app.resources.checking"), step: 0, total: 1 });
+  busyEnvs.set(envId, { kind: "activate", label: t("app.resources.checking"), step: 0, total: 1, restart });
   renderEnvironments();
   if (!(await confirmResources(envId))) {
     busyEnvs.delete(envId);
@@ -1619,6 +1663,27 @@ async function stopDemo(envId) {
   }
 }
 
+// Stop, then start again with the normal activation (same template, resource check and progress as "Start all")
+async function restartDemo(envId) {
+  if (busyEnvs.has(envId)) return;
+  busyEnvs.set(envId, { kind: "stop", restart: true });
+  renderEnvironments();
+  let stopped = false;
+  try {
+    const res = await fetch(`/api/environments/${envId}/stop`, { method: "POST" });
+    const data = await res.json();
+    stopped = data.success;
+    if (!stopped) showAlert("error", data.message);
+  } catch (err) {
+    showAlert("error", t("app.common.error", { error: err.message }));
+  } finally {
+    busyEnvs.delete(envId);
+    lastEnvSnapshot = "";
+  }
+  if (stopped) await activateDemo(envId, true, { restart: true });
+  else await loadEnvironments();
+}
+
 async function deleteEnvironment(envId) {
   const name = envName(envId);
   const { action } = await openActionDialog({
@@ -1709,6 +1774,7 @@ function openNewEnvModal() {
   if (chkFtp) chkFtp.checked = false;
   toggleScalerSharedFolder();
   toggleNewEnvInteractiveGroup();
+  renderNewEnvVersions();
   switchEnvTab("new", "general");
   modal.showModal();
   lucide.createIcons();
@@ -1730,7 +1796,8 @@ async function handleCreateEnvSubmit(e) {
   const vertName = select.options[select.selectedIndex].getAttribute("data-name");
   const name = document.getElementById("new-env-name").value.trim();
   const desc = document.getElementById("new-env-desc").value.trim();
-  const ver = document.getElementById("new-env-version").value.trim();
+  const versionSelect = document.getElementById("new-env-version");
+  const ver = (versionSelect.hidden ? document.getElementById("new-env-version-text") : versionSelect).value.trim();
   const port = document.getElementById("new-env-port").value.trim();
   const storagePath = document.getElementById("new-env-storage-path")?.value.trim() || "";
 
@@ -2492,6 +2559,37 @@ function renderNodeBox({ title, container, defaultPort, internalPort, type, env,
   `;
 }
 
+// The Services tab shows the selected environment's start / restart / stop too (the catalog cards show it as well)
+function renderServicesBusy() {
+  const box = document.getElementById("services-busy");
+  const select = document.getElementById("service-env-select");
+  if (!box) return;
+  const envId = select ? select.value : null;
+  const busy = envId ? busyEnvs.get(envId) : null;
+  ["svc-start", "svc-restart", "svc-stop"].forEach(id => {
+    const b = document.getElementById(id);
+    if (b) b.disabled = !!busy;
+  });
+  box.classList.toggle("hidden", !busy);
+  if (!busy) { box.innerHTML = ""; return; }
+  const restarting = busy.restart ? `${t("html.services.restartAll")} · ` : "";
+  if (busy.kind === "stop") {
+    box.innerHTML = `<div class="rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs text-slate-300 flex items-center gap-2">
+      <i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i>${escapeHtml(restarting)}${t("app.progress.stopping")}</div>`;
+  } else {
+    const total = busy.total || 1;
+    const pct = Math.round(((busy.step || 0) / total) * 100);
+    box.innerHTML = `<div class="rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3">
+      <div class="flex items-center justify-between gap-2 text-xs text-slate-300">
+        <span class="flex items-center gap-2"><i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i>${escapeHtml(restarting + (busy.label || t("app.progress.preparing")))}</span>
+        <span class="font-mono text-slate-500 whitespace-nowrap">${busy.step || 0}/${total}</span>
+      </div>
+      <div class="mt-2 h-1.5 rounded-full bg-slate-800 overflow-hidden"><div class="h-full bg-sky-500 transition-all" style="width:${pct}%"></div></div>
+    </div>`;
+  }
+  lucide.createIcons();
+}
+
 function renderServicesView() {
   const container = document.getElementById("services-grid");
   container.innerHTML = "";
@@ -2519,6 +2617,7 @@ function renderServicesView() {
     return;
   }
 
+  renderServicesBusy();
   const rawContainers = env.containers || [];
 
   // Match core architecture containers
@@ -3304,6 +3403,7 @@ window.addEventListener("resize", () => {
 const CANVAS_GRID = 10;
 const CONNECT_SIDES = ["top", "right", "bottom", "left"];
 const CANVAS_MIN_VIEWPORT = 1024;   // narrower screens keep the automatic, stacked layout
+const CANVAS_MIN_ZOOM = 0.55;       // a design is never shrunk below this to fit; past it the canvas scrolls
 const ZONE_META = {
   backend: { icon: "server", title: () => "Back-end" },
   frontend: { icon: "monitor", title: () => "Front-end" },
@@ -3613,7 +3713,14 @@ function fitCanvasStage() {
   });
   // Wider than the view only when a group was dragged past its right edge
   const width = stage.parentElement.clientWidth;
-  stage.style.width = `${right > width ? right + 20 : width}px`;
+  // A design made on a wider screen is scaled down to fit (a laptop after an external monitor); while editing it
+  // stays at full size so dragging is exact, and an export keeps it at full resolution
+  const natural = right + 20;
+  const fit = !layoutEditing && !document.body.classList.contains("is-exporting") && natural > width
+    ? Math.max(CANVAS_MIN_ZOOM, width / natural) : 1;
+  stage.style.zoom = fit < 1 ? String(fit) : "";
+  stage.dataset.zoom = String(fit);
+  stage.style.width = `${fit < 1 ? natural : (right > width ? natural : width)}px`;
   stage.style.height = `${bottom + (layoutEditing ? 240 : 20)}px`;
 }
 
@@ -3867,11 +3974,15 @@ function drawCanvasEdges() {
   const svg = document.getElementById("arch-edges");
   if (!stage || !svg || !canvasLayout) return;
   const box = stage.getBoundingClientRect();
+  // Screen rectangles are scaled when the stage is zoomed to fit; the arrows are drawn inside it, at full size
+  const zoom = Number(stage.dataset.zoom) || 1;
   const rectOf = el => {
     const r = el.getBoundingClientRect();
-    const left = r.left - box.left;
-    const top = r.top - box.top;
-    return { left, top, right: left + r.width, bottom: top + r.height, cx: left + r.width / 2, cy: top + r.height / 2 };
+    const left = (r.left - box.left) / zoom;
+    const top = (r.top - box.top) / zoom;
+    const w = r.width / zoom;
+    const h = r.height / zoom;
+    return { left, top, right: left + w, bottom: top + h, cx: left + w / 2, cy: top + h / 2 };
   };
   const node = key => stage.querySelector(`.arch-node[data-key="${CSS.escape(key)}"], .use-case-tile[data-key="${CSS.escape(key)}"], .arch-zone[data-key="${CSS.escape(key)}"]`);
   const running = stage.dataset.running === "true";
@@ -4330,6 +4441,13 @@ async function startSelectedEnvironment() {
   const select = document.getElementById("service-env-select");
   if (select && select.value) {
     activateDemo(select.value, true);
+  }
+}
+
+async function restartSelectedEnvironment() {
+  const select = document.getElementById("service-env-select");
+  if (select && select.value) {
+    restartDemo(select.value);
   }
 }
 
@@ -5010,6 +5128,8 @@ async function exportArchitecture() {
     await loadScript(EXPORT_LIBS.htmlToImage);
     // Without the controls: toolbar, collapse arrows, logs and container buttons
     document.body.classList.add("is-exporting");
+    // Full size in the picture (on a narrow screen the design is shown scaled down)
+    if (document.getElementById("arch-stage")) { fitCanvasStage(); drawCanvasEdges(); }
     // A design wider than the screen scrolls sideways: widen the card so the whole stage is in the picture
     const scroller = card.querySelector(".arch-scroller");
     const extra = scroller ? scroller.scrollWidth - scroller.clientWidth : 0;
@@ -5045,6 +5165,7 @@ async function exportArchitecture() {
   } finally {
     document.body.classList.remove("is-exporting");
     card.style.width = "";
+    if (document.getElementById("arch-stage")) { fitCanvasStage(); drawCanvasEdges(); }
   }
 }
 
