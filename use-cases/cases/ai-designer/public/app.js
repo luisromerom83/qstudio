@@ -51,7 +51,7 @@ async function api(path, options = {}) {
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || res.statusText);
+  if (!res.ok) throw Object.assign(new Error(data.error || res.statusText), { data });
   return data;
 }
 
@@ -69,7 +69,7 @@ function renderStatusPill() {
   if (status) {
     const blocking = !(status.mcp.ok && status.icm.ok && status.claude);
     const missing = isCloud() ? !!(status.pending || []).length
-      : (!status.sampleDir || !status.scalerEndpoint || !(status.fonts || []).length);
+      : (!status.sampleDir || (status.pdfEngine === 'scaler' && !status.scalerEndpoint) || !(status.fonts || []).length);
     state = blocking ? 'fail' : (missing ? 'warn' : 'ok');
   }
   pill.className = `status-pill ${state}`;
@@ -96,6 +96,8 @@ function renderStatus() {
     item(status.sampleDir ? 'ok' : 'warn', t('ai.status.samples'), status.sampleDir
       ? t('ai.status.samplesOk', { dir: status.sampleDir }) : t('ai.status.samplesMissing')),
     status.icm.ok ? fontsItem(item) : '',
+    item(status.pdfEngine === 'scaler' && !status.scalerEndpoint ? 'warn' : 'ok', t('ai.status.pdf'),
+      status.pdfEngine === 'scaler' ? t('ai.status.pdfScaler') : t('ai.status.pdfDesigner')),
     item(status.scalerEndpoint ? 'ok' : 'warn', t('ai.status.scaler'), status.scalerEndpoint
       ? status.scalerEndpoint : t('ai.status.scalerMissing'))
       .replace('</span></li>', ` <button type="button" class="link-btn" id="scaler-open">${escapeHtml(t('ai.status.scalerConfigure'))}</button></span></li>`)
@@ -166,7 +168,8 @@ async function openScalerForm() {
   form.hidden = false;
   $('scaler-result').hidden = true;
   try {
-    const { scaler } = await api('api/settings');
+    const { scaler, pdfEngine } = await api('api/settings');
+    for (const radio of document.querySelectorAll('input[name="pdf-engine"]')) radio.checked = radio.value === pdfEngine;
     $('scaler-endpoint').value = scaler.endpoint;
     $('scaler-user').value = scaler.user;
     $('scaler-password').value = '';
@@ -193,8 +196,10 @@ async function saveScaler(e) {
   const button = $('scaler-save');
   setBusy(button, true);
   try {
-    const { message } = await api('api/settings', { method: 'PUT', body: JSON.stringify({ scaler: scalerValues() }) });
+    const engine = (document.querySelector('input[name="pdf-engine"]:checked') || {}).value || 'designer';
+    const { message } = await api('api/settings', { method: 'PUT', body: JSON.stringify({ pdfEngine: engine, scaler: scalerValues() }) });
     scalerResult(true, message);
+    loadStatus();
     await loadStatus();
   } catch (err) {
     scalerResult(false, err.message);
@@ -348,7 +353,8 @@ async function loadLibrary() {
         ? ` · <span class="wfd-badge">${escapeHtml(i.wfd.location)}</span>` : ` · ${escapeHtml(t('ai.library.noWfd'))}`}</span>
     </div>
     <div class="library-actions">
-      <button type="button" class="btn btn-ghost btn-sm" data-delete="${escapeHtml(i.id)}">${escapeHtml(t('ai.library.delete'))}</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-delete="${escapeHtml(i.id)}"${i.wfd && !isCloud()
+        ? ` data-wfd="${escapeHtml(i.wfd.location)}"` : ''}>${escapeHtml(t('ai.library.delete'))}</button>
       ${i.wfd ? `<button type="button" class="btn btn-secondary btn-sm" data-open="${escapeHtml(i.id)}" data-to="2">${escapeHtml(t('ai.library.edit'))}</button>` : ''}
       <button type="button" class="btn btn-primary btn-sm" data-open="${escapeHtml(i.id)}" data-to="${i.wfd ? 3 : 2}">${escapeHtml(t(i.wfd ? 'ai.library.pdf' : 'ai.library.open'))}</button>
     </div>
@@ -359,10 +365,18 @@ async function onLibraryClick(e) {
   const open = e.target.closest('[data-open]');
   const del = e.target.closest('[data-delete]');
   if (del) {
-    if (!confirm(t('ai.library.deleteConfirm'))) return;
+    // In Designer mode the WFD goes too (ICM keeps it as deleted, recoverable); if ICM refuses, the form alone can go
+    const wfd = del.dataset.wfd;
+    if (!confirm(wfd ? t('ai.library.deleteWfdConfirm', { location: wfd }) : t('ai.library.deleteConfirm'))) return;
+    const id = del.dataset.delete;
     try {
-      await api(`api/library/${del.dataset.delete}`, { method: 'DELETE' });
-      if (libraryId === del.dataset.delete) libraryId = null;
+      try {
+        await api(`api/library/${id}`, { method: 'DELETE' });
+      } catch (err) {
+        if (!(err.data && err.data.wfd) || !confirm(t('ai.library.deleteKeep', { error: err.message }))) throw err;
+        await api(`api/library/${id}?wfd=keep`, { method: 'DELETE' });
+      }
+      if (libraryId === id) libraryId = null;
     } catch (err) {
       alert(err.message);
     }
@@ -972,8 +986,8 @@ async function applyEdit(e) {
   }
 }
 
-// The PDF comes from Scaler with the data of the form, as edited; the WFD must be checked in to ICM first. If the
-// Scaler endpoint is not configured, api/pdf says so
+// The PDF comes from Designer (or the Scaler endpoint, as set in the connections) with the data of the form, as
+// edited; the WFD must be checked in to ICM first
 async function generatePdf(button) {
   const error = $('pdf-error');
   error.hidden = true;

@@ -75,6 +75,12 @@ class McpClient {
     }
   }
 
+  /** Runs a tool and returns its whole result ({ content, isError }), binary parts included (production_run_job
+   * returns the files it produced as resources with a base64 blob). Protocol errors throw. */
+  async callToolResult(name, args) {
+    return this.request('tools/call', { name, arguments: args || {} });
+  }
+
   /** Checks that Designer is logged in to ICM and can use the folder of an icm:// or vcs:// location. Without a
    * session Designer still builds the workflow but cannot check it in, so the agent must not start. A folder that
    * does not exist yet is fine: the first check-in creates it. Returns { ok, message }. */

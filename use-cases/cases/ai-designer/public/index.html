@@ -45,8 +45,14 @@
       <ul class="checks" id="checks">
         <li class="check pending"><span class="check-icon">…</span><span data-i18n="ai.status.checking">Comprobando...</span></li>
       </ul>
-      <!-- Scaler endpoint that produces the PDF, opened from the Scaler line of the checks -->
+      <!-- What produces the PDF, and the Scaler endpoint (kept even when Designer produces the PDF), opened from the Scaler line of the checks -->
       <form class="scaler-form" id="scaler-form" hidden autocomplete="off">
+        <fieldset class="field pdf-engine">
+          <legend class="label" data-i18n="ai.scaler.engine">El PDF lo genera</legend>
+          <label><input type="radio" name="pdf-engine" value="designer" checked> <span data-i18n="ai.scaler.engineDesigner">Designer, con el WFD de ICM (sin configurar nada)</span></label>
+          <label><input type="radio" name="pdf-engine" value="scaler"> <span data-i18n="ai.scaler.engineScaler">El endpoint de Scaler</span></label>
+          <p class="hint" data-i18n="ai.scaler.engineHint">El endpoint de Scaler se conserva aunque el PDF lo genere Designer.</p>
+        </fieldset>
         <p class="hint" data-i18n-html="ai.scaler.hint">El workflow de Scaler recibe <code>{"test", "wfd", "fileName", "data"}</code> y responde el PDF directo o <code>{"status", "pdf"}</code> con el PDF en base64. Una ruta apunta al Scaler de este ambiente; también acepta una URL completa.</p>
         <label class="field">
           <span class="label" data-i18n="ai.scaler.endpoint">Endpoint que genera el PDF</span>
@@ -216,7 +222,7 @@
         <div class="pdf-data" id="pdf-data" hidden>
           <div>
             <h3 data-i18n="ai.pdf.title">Prueba el diseño con otros datos</h3>
-            <p class="hint" data-i18n="ai.pdf.hint" data-i18n-cloud="ai.cloud.pdfHint">Genera el PDF con Scaler a partir del WFD registrado en ICM. Luego cambia los datos del formulario y vuelve a generarlo: el mismo diseño produce un documento nuevo con cada job.</p>
+            <p class="hint" data-i18n="ai.pdf.hint" data-i18n-cloud="ai.cloud.pdfHint">Genera el PDF a partir del WFD registrado en ICM. Luego cambia los datos del formulario y vuelve a generarlo: el mismo diseño produce un documento nuevo con cada job.</p>
           </div>
           <div id="pdf-form-slot"></div>
           <div class="actions">

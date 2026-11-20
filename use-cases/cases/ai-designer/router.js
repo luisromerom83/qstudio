@@ -6,6 +6,7 @@ const { McpClient } = require('./lib/mcp-client');
 const { runClaudeAgent, askClaude } = require('./lib/claude-agent');
 const { SYSTEM_PROMPT, buildTask, EDIT_SYSTEM_PROMPT, editTask, SAMPLE_PROMPT, SAMPLE_UPDATE_PROMPT, parseSample } = require('./lib/prompts');
 const icm = require('./lib/icm');
+const production = require('./lib/production');
 const cloudMode = require('./lib/cloud-mode');
 const cloud = require('./lib/cloud');
 
@@ -34,16 +35,19 @@ const cloud = require('./lib/cloud');
  *   POST api/jobs/:id/cancel
  *   GET  api/cloud/connect       cloud mode: signs in to Quadient Cloud again (pop-up) when the session can no longer
  *   GET  api/cloud/callback      be renewed; the callback keeps the new session
- *   POST api/pdf                 { location, data, vertical? } -> the PDF from Scaler (the WFD in ICM), or in cloud
- *                                mode from Generate (the template's Production version)
- *   GET  api/settings            { scaler: { endpoint, user, hasPassword } }
- *   PUT  api/settings            { scaler: { endpoint, user, password, clearPassword } }
+ *   POST api/pdf                 { location, data, vertical? } -> the PDF of the WFD in ICM, produced by Designer
+ *                                (production_run_job, the default) or by the Scaler endpoint (pdfEngine "scaler");
+ *                                in cloud mode from Generate (the template's Production version)
+ *   GET  api/settings            { pdfEngine, scaler: { endpoint, user, hasPassword } }
+ *   PUT  api/settings            { pdfEngine?, scaler?: { endpoint, user, password, clearPassword } }; the Scaler
+ *                                endpoint stays configured whatever produces the PDF (it will also send emails)
  *   POST api/settings/test       { endpoint, user, password } -> posts { test: true } and expects { status: "ok" }
  *   GET  api/library             the saved forms of the current mode (designer or cloud), newest first, without data
  *   GET  api/library/:id         one form: { id, title, description, sample, form, wfd, created, updated }
  *   POST api/library             { title, description, sample, form } -> the new form
  *   PUT  api/library/:id         { title, description, sample, form } -> the form
- *   DELETE api/library/:id
+ *   DELETE api/library/:id       also deletes its WFD from ICM (soft delete, recoverable) unless ?wfd=keep or another
+ *                                form uses it; 409 { error, wfd } when ICM refuses, so the page can keep the WFD
  *
  * The Scaler endpoint and the library live in AI_DATA_DIR (a volume of the environment, kept across restarts).
  *
@@ -84,6 +88,13 @@ function writeJson(file, value) {
 function scalerSettings() {
   const scaler = (readJson(SETTINGS_FILE) || {}).scaler || {};
   return { endpoint: String(scaler.endpoint || ''), user: String(scaler.user || ''), password: String(scaler.password || '') };
+}
+
+// What produces the PDF of a WFD: Designer through its MCP server (no setup), or the Scaler endpoint
+const PDF_ENGINES = ['designer', 'scaler'];
+function pdfEngine() {
+  const engine = (readJson(SETTINGS_FILE) || {}).pdfEngine;
+  return PDF_ENGINES.includes(engine) ? engine : 'designer';
 }
 
 function config() {
@@ -149,7 +160,8 @@ async function icmFiles(mcp, folder) {
   const { text, isError } = await mcp.callTool('icm_files_list', { location: folder.replace(/\/$/, '') });
   if (isError) return null;
   try {
-    return (JSON.parse(text).items || []).map(i => String(i.name || '').toLowerCase());
+    // Names without the .wfd extension: some Designer builds list "x.wfd", others "x"
+    return (JSON.parse(text).items || []).map(i => String(i.name || '').toLowerCase().replace(/\.wfd$/, ''));
   } catch (_) {
     return null;
   }
@@ -165,7 +177,8 @@ router.get('/api/status', async (req, res) => {
   const out = {
     ready: false, folder: c.folder, claude: c.claudeReady, model: c.claudeModel,
     sampleDir: samplePaths('x') ? c.designerDir : '',
-    mcp: { ok: false, message: '' }, icm: { ok: false, message: '' }, fonts: [], pdf: !!scalerUrl()
+    mcp: { ok: false, message: '' }, icm: { ok: false, message: '' }, fonts: [], pdfEngine: pdfEngine(),
+    pdf: pdfEngine() === 'designer' || !!scalerUrl()
   };
   if (!c.mcpUrl) {
     out.mcp.message = 'Falta la URL del servidor MCP de Designer en la configuración del Studio.';
@@ -261,11 +274,15 @@ router.post('/api/build', async (req, res) => {
   let fonts = [];
   try {
     const problem = await withMcp(async mcp => {
-      const icm = await mcp.checkIcmFolder(c.folder);
-      if (!icm.ok) return icm.message;
+      const access = await mcp.checkIcmFolder(c.folder);
+      if (!access.ok) return access.message;
       const files = await icmFiles(mcp, c.folder);
       if (files && files.includes(name.toLowerCase())) {
         return `Ya existe ${name}.wfd en ${c.folder}; usa otro nombre.`;
+      }
+      // A deleted WFD keeps its name in ICM (recoverable), and the check-in at the end would be refused
+      if (await icm.isSoftDeleted(mcp, location)) {
+        return `En ${c.folder} hay un ${name}.wfd eliminado (ICM lo conserva para poder recuperarlo); usa otro nombre.`;
       }
       fonts = await icmFonts(mcp, `${c.folder}fonts`);
       return '';
@@ -309,8 +326,8 @@ router.post('/api/edit', async (req, res) => {
   let fonts = [];
   try {
     const problem = await withMcp(async mcp => {
-      const icm = await mcp.checkIcmFolder(c.folder);
-      if (!icm.ok) return icm.message;
+      const access = await mcp.checkIcmFolder(c.folder);
+      if (!access.ok) return access.message;
       const files = await icmFiles(mcp, c.folder);
       if (files && !files.includes(name.toLowerCase())) return `No existe ${name}.wfd en ${c.folder}.`;
       fonts = await icmFonts(mcp, `${c.folder}fonts`);
@@ -609,6 +626,7 @@ router.post('/api/pdf', async (req, res) => {
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return res.status(400).json({ error: 'Los datos de muestra deben ser un objeto JSON.' });
   }
+  if (pdfEngine() === 'designer') return designerPdf(res, { c, location, data });
   const url = scalerUrl();
   if (!url) return res.status(400).json({ error: 'Falta el endpoint de Scaler que genera el PDF: configúralo en Conexiones › Scaler.' });
   const fileName = `${path.basename(location).replace(/\.wfd$/i, '')}.pdf`;
@@ -642,6 +660,31 @@ router.post('/api/pdf', async (req, res) => {
   res.send(pdf);
 });
 
+// Designer produces the PDF from the WFD's last check-in with the form's data, written to the shared folder for it
+async function designerPdf(res, { c, location, data }) {
+  if (job && job.status === 'running') {
+    return res.status(409).json({ error: 'Designer está construyendo un documento; genera el PDF cuando termine.' });
+  }
+  const name = path.posix.basename(location).replace(/\.wfd$/i, '');
+  const paths = samplePaths(`pdf-${name}-${crypto.randomUUID().slice(0, 8)}`);
+  if (!paths) {
+    return res.status(400).json({ error: 'Falta la carpeta compartida tal como la ve Designer (AI_DESIGNER_SHARED_DIR): ' +
+      'Designer lee de ahí los datos del PDF.' });
+  }
+  try {
+    fs.mkdirSync(path.dirname(paths.file), { recursive: true });
+    fs.writeFileSync(paths.file, JSON.stringify(data, null, 2));
+    const pdf = await withMcp(mcp => production.producePdf(mcp, { location, dataFile: paths.designerFile }), 180000);
+    res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${name}.pdf"`, 'Cache-Control': 'no-store' });
+    res.send(pdf);
+  } catch (err) {
+    res.status(err instanceof icm.IcmError ? 409 : 502).json({ error: err instanceof icm.IcmError
+      ? err.message : `No se pudo conectar con Designer (${c.mcpUrl}): ${err.message}` });
+  } finally {
+    fs.rm(paths.file, { force: true }, () => {});
+  }
+}
+
 router.get('/api/jobs/current', (req, res) => res.json({ job: summary(job) }));
 
 router.get('/api/jobs/:id/events', (req, res) => {
@@ -665,11 +708,25 @@ router.post('/api/jobs/:id/cancel', (req, res) => {
 // ── Scaler endpoint (set from the wizard) ──
 router.get('/api/settings', (req, res) => {
   const scaler = scalerSettings();
-  res.json({ scaler: { endpoint: scaler.endpoint, user: scaler.user, hasPassword: !!scaler.password } });
+  res.json({ pdfEngine: pdfEngine(), scaler: { endpoint: scaler.endpoint, user: scaler.user, hasPassword: !!scaler.password } });
 });
 
 router.put('/api/settings', (req, res) => {
-  const body = (req.body || {}).scaler || {};
+  const engine = (req.body || {}).pdfEngine;
+  if (engine !== undefined && !PDF_ENGINES.includes(engine)) {
+    return res.status(400).json({ error: 'El PDF lo genera Designer o Scaler.' });
+  }
+  if (!(req.body || {}).scaler) {
+    const settings = readJson(SETTINGS_FILE) || {};
+    if (engine) settings.pdfEngine = engine;
+    try {
+      writeJson(SETTINGS_FILE, settings);
+    } catch (err) {
+      return res.status(500).json({ error: `No se pudo guardar la configuración: ${err.message}` });
+    }
+    return res.json({ message: 'Configuración guardada.' });
+  }
+  const body = req.body.scaler;
   const endpoint = String(body.endpoint || '').trim().slice(0, 300);
   const user = String(body.user || '').trim().slice(0, 120);
   if (endpoint && !ENDPOINT_RE.test(endpoint)) {
@@ -680,6 +737,7 @@ router.put('/api/settings', (req, res) => {
   if (password && !user) return res.status(400).json({ error: 'Indica el usuario de Scaler para su contraseña.' });
   const settings = readJson(SETTINGS_FILE) || {};
   settings.scaler = { endpoint, user, password };
+  if (engine) settings.pdfEngine = engine;
   try {
     writeJson(SETTINGS_FILE, settings);
   } catch (err) {
@@ -801,14 +859,40 @@ router.put('/api/library/:id', (req, res) => {
   res.json({ item: entry });
 });
 
-router.delete('/api/library/:id', (req, res) => {
-  if (!ID_RE.test(req.params.id)) return res.status(404).json({ error: 'Ese formulario ya no está en la librería.' });
+// The form and, in Designer mode, its WFD: soft-deleted in ICM (recoverable there), unless another form uses it
+router.delete('/api/library/:id', async (req, res) => {
+  const entry = ID_RE.test(req.params.id) && readJson(libraryFile(req.params.id));
+  if (!entry) return res.status(404).json({ error: 'Ese formulario ya no está en la librería.' });
+  const location = entry.wfd && entry.wfd.location;
+  let wfd = '';
+  if (location && entryMode(entry) === 'designer' && req.query.wfd !== 'keep') {
+    const c = config();
+    if (job && job.status === 'running' && job.location === location) {
+      return res.status(409).json({ error: 'Designer está trabajando en ese WFD; espera a que termine.' });
+    }
+    let shared = false;
+    try {
+      shared = fs.readdirSync(LIBRARY_DIR).filter(f => /\.json$/.test(f) && f !== `${entry.id}.json`)
+        .map(f => readJson(path.join(LIBRARY_DIR, f))).some(e => e && e.wfd && e.wfd.location === location);
+    } catch (_) { /* no other forms */ }
+    if (shared) {
+      wfd = `El WFD ${location} se conserva: otro formulario lo usa.`;
+    } else {
+      try {
+        const result = await withMcp(mcp => icm.deleteFile(mcp, location), 60000);
+        wfd = result.deleted ? `WFD ${location} eliminado de ICM.` : `${location} ya no estaba en ICM.`;
+      } catch (err) {
+        const detail = err instanceof icm.IcmError ? err.message : `No se pudo conectar con Designer (${c.mcpUrl}): ${err.message}`;
+        return res.status(409).json({ error: `No se pudo eliminar el WFD de ICM: ${detail}`, wfd: location });
+      }
+    }
+  }
   try {
-    fs.unlinkSync(libraryFile(req.params.id));
+    fs.unlinkSync(libraryFile(entry.id));
   } catch (_) {
     return res.status(404).json({ error: 'Ese formulario ya no está en la librería.' });
   }
-  res.json({ message: 'Formulario eliminado.' });
+  res.json({ message: wfd ? `Formulario eliminado. ${wfd}` : 'Formulario eliminado.' });
 });
 
 router.use(express.static(path.join(__dirname, 'public')));

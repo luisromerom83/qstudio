@@ -6,8 +6,9 @@
  * - A new WFD is saved to a local file (save_workflow refuses icm:// targets) and checked in with sourcePath; that
  *   local document can be closed right after without a dialog.
  * - An ICM WFD open in Designer is checked out in place, edited, and checked in without sourcePath (Designer saves
- *   it). It stays open read-only. Closing it then asks "Save changes?" in a modal dialog that blocks every MCP call,
- *   so it is never closed.
+ *   it). It stays open read-only. With Designer 17.6, closing it then asked "Save changes?" in a modal dialog that
+ *   blocked every MCP call, so the build and edit flows never close it. Designer 18 answers its own dialogs, so
+ *   deleteFile does close it before the delete (ICM refuses to delete an open document).
  */
 
 /** icm://ai/x.wfd → vcs://ai/x.wfd: the location Designer lists for an ICM document it opened. */
@@ -122,4 +123,51 @@ async function checkinEdit(mcp, { location, version, guid, comment }) {
   return { version: await headVersion(mcp, vcs).catch(() => null) };
 }
 
-module.exports = { vcsLocation, serverGuid, checkinNew, checkoutForEdit, checkinEdit, IcmError };
+/** The state of a file before a maintenance write: { versionId, previewSha256, checkedOutBy, referencedBy, … }. The
+ * preview is bound to that state: a write with a stale one is refused, so it is read right before each write. */
+async function impact(mcp, vcs) {
+  const { json } = await call(mcp, 'icm_files_impact', { location: vcs });
+  if (!json || !json.previewSha256) throw new IcmError('icm_files_impact: respuesta inesperada');
+  return json;
+}
+
+/** true when ICM keeps a deleted file under that name: a new file cannot take it (the check-in answers SOFT_DELETED),
+ * and icm_files_list does not show it. */
+async function isSoftDeleted(mcp, location) {
+  const { text, json } = await mcp.callTool('icm_files_status', { location: vcsLocation(location) })
+    .then(r => ({ ...r, json: parse(r.text) }));
+  return !!(json && json.softDeleted) || /SOFT_DELETED/.test(text);
+}
+
+/**
+ * Deletes a WFD from ICM the recoverable way (soft delete: ICM keeps its history and can restore it). Designer 18 MCP:
+ * the file must be closed in Designer and not checked out, so the Studio closes it (Designer answers its own
+ * "submit your changes?" question with "Leave Checked Out") and drops this user's checkout, which a failed edit
+ * leaves. Returns { deleted: true } or { deleted: false, missing: true } when ICM no longer has it.
+ */
+async function deleteFile(mcp, location) {
+  const vcs = vcsLocation(location);
+  const guid = await serverGuid(mcp);
+  const st = parse((await mcp.callTool('icm_files_status', { location: vcs })).text);
+  if (!st || st.error || st.softDeleted || !st.versionId) return { deleted: false, missing: true };
+  if (st.checkedOutBy && !st.checkedOutByCurrentUser) {
+    throw new IcmError(`${vcs} está en Check Out por ${st.checkedOutBy}; tiene que hacer el Check In o deshacerlo.`);
+  }
+  const docs = await openDocuments(mcp);
+  const open = docs.find(d => d.toLowerCase() === vcs.toLowerCase());
+  if (open) await call(mcp, 'close_workflow', { location: open });
+  if (st.checkedOutByCurrentUser) {
+    const before = await impact(mcp, vcs);
+    await call(mcp, 'icm_files_undo_checkout', { location: vcs, expectedVersion: before.versionId,
+      expectedServerGuid: guid, previewSha256: before.previewSha256, confirm: true });
+  }
+  const preview = await impact(mcp, vcs);
+  const users = (preview.referencedBy || []).map(r => (r && (r.location || r.name)) || r).filter(Boolean);
+  if (users.length) throw new IcmError(`No se borra ${vcs}: lo usan ${users.slice(0, 5).join(', ')}.`);
+  await call(mcp, 'icm_files_delete', { location: vcs, expectedVersion: preview.versionId, expectedServerGuid: guid,
+    previewSha256: preview.previewSha256, confirm: true });
+  return { deleted: true };
+}
+
+module.exports = { vcsLocation, serverGuid, openDocuments, parse, checkinNew, checkoutForEdit, checkinEdit,
+  isSoftDeleted, deleteFile, IcmError };
