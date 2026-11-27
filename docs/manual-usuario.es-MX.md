@@ -192,22 +192,22 @@ En **Configurar servicios › Integraciones** hay un apartado *Respaldo de confi
 
 ## 8. Ajustes
 
-Ajustes está organizado en cuatro pestañas; el Studio recuerda la última que abriste.
+Ajustes está organizado en cinco pestañas (General, Casos de uso, Firebase, IA y Respaldo); el Studio recuerda la última que abriste.
 
 | Pestaña | Apartado | Qué configura |
 | --- | --- | --- |
-| Inspire | Credenciales de Azure Container Registry & Licencia | Registro, usuario y token de Azure, y el servidor de licencias (`CX_LIC_SERVER`). **Probar conexión ACR** valida las credenciales. Deja el token en blanco para conservar el actual. |
-| Inspire | Versión de Inspire | Actualizar un ambiente a otra versión (ver sección 9). |
-| Inspire | Dirección del host | IP o nombre con que otros equipos llegan a este (ICM, FTP). Se detecta sola en Linux; en Docker Desktop hay que escribirla. |
-| Quadient Cloud | Quadient Cloud para Digital Advantage Inbox | URL de Quadient Cloud, Application ID y Authentication Client ID de la aplicación de Digital Services. La aplicación necesita un almacén de usuarios con Inspire Authentication y autorregistro. |
-| Quadient Cloud | Banca en línea | Metadato y valor que identifican los estados de cuenta (por defecto `DocType` = `accstt`; distingue mayúsculas). Vacío muestra todos los documentos. Depende del apartado anterior. Incluye **Generar estados de cuenta** (ver abajo). |
-| Quadient Cloud | Demos personalizadas | Nombre, descripción, Application ID, Client ID y Document ID de cada demo con acceso anónimo. La aplicación debe tener el proveedor *Anonymous Access*. |
+| General | Credenciales de Azure Container Registry & Licencia | Registro, usuario y token de Azure, y el servidor de licencias (`CX_LIC_SERVER`). **Probar conexión ACR** valida las credenciales. Deja el token en blanco para conservar el actual. |
+| General | Dirección del host | IP o nombre con que otros equipos llegan a este (ICM, FTP). Se detecta sola en Linux; en Docker Desktop hay que escribirla. |
+| Casos de uso | Quadient Cloud para Digital Advantage Inbox | URL de Quadient Cloud, Application ID y Authentication Client ID de la aplicación de Digital Services. La aplicación necesita un almacén de usuarios con Inspire Authentication y autorregistro. |
+| Casos de uso | Banca en línea | Metadato y valor que identifican los estados de cuenta (por defecto `DocType` = `accstt`; distingue mayúsculas). Vacío muestra todos los documentos. Depende del apartado anterior. Incluye **Generar estados de cuenta** (ver abajo). |
+| Casos de uso | Demos personalizadas | Nombre, descripción, Application ID, Client ID y Document ID de cada demo con acceso anónimo. Los documentos deben venir de una aplicación de Digital Services con *Identity Provider = Anonymous Access*. |
 | Firebase | Firebase para Push Notifications Inbox | Configuración web (`firebaseConfig`), VAPID key y cuenta de servicio (`serviceAccountKey.json`). El proyecto necesita Authentication (Email/Password), Firestore y Cloud Messaging. |
+| IA | Asistente de documentos con IA | Dónde construye el asistente (**Flex MCP**: Inspire Designer; **Evolve MCP**: Quadient Cloud · Content Author), token y modelo de Claude, y la URL del servidor MCP correspondiente. |
 | Respaldo | Respaldo de ajustes | Exportar e importar todos los ajustes (ver sección 9). |
 
 Al guardar Quadient Cloud, Banca en línea, una demo o Firebase, los ambientes en ejecución toman la nueva configuración al momento, sin reiniciar.
 
-**Generar estados de cuenta (Ajustes › Quadient Cloud › Banca en línea)**
+**Generar estados de cuenta (Ajustes › Casos de uso › Banca en línea)**
 
 Descarga un JSON con los estados de cuenta mensuales de los usuarios elegidos, con las mismas cuentas, saldos y movimientos que ven en el portal de Banca en línea, para usarlo como entrada del proceso que genera los documentos.
 
@@ -235,11 +235,11 @@ El Studio respalda sus ajustes; el contenido de Inspire se respalda exportando d
 3. Crea los ambientes con los mismos casos de uso y actívalos.
 4. Importa el contenido en ICM y, después, la configuración de Scaler y las variables de ICM.
 
-**Actualizar la versión de Inspire (Ajustes › Inspire › Versión de Inspire)**
+**Actualizar la versión de Inspire (Servicios y logs)**
 
 1. Respalda el contenido exportándolo desde ICM.
-2. Pulsa **Consultar versiones**; se listan las versiones completas disponibles en Azure.
-3. En el ambiente, elige la **Nueva versión** y pulsa **Actualizar**; confirma.
+2. En **Servicios y logs**, selecciona el ambiente; arriba de sus servicios aparece su versión actual y las versiones completas disponibles en Azure (el botón ↻ las vuelve a consultar).
+3. Elige la nueva versión y pulsa **Actualizar**; confirma.
 4. El Studio descarga las imágenes (varios GB). Si el ambiente está en ejecución, lo reinicia con la nueva versión; si está detenido, la usará la próxima vez que lo actives.
 
 Al arrancar, Inspire migra sus bases de datos: no se puede regresar a la versión anterior con los mismos datos.
@@ -254,7 +254,7 @@ La sección **Versiones** del menú sirve para explorar las versiones principale
 | No conecta con Azure Container Registry | En Ajustes › Inspire revisa usuario y token y pulsa **Probar conexión ACR**. |
 | El ambiente queda en *Parcial* | En Servicios y logs abre los logs del servicio detenido y reinícialo. |
 | Falla *Preparación de base de datos (Prepare)* | Revisa los logs de los contenedores one-shot; corrige y vuelve a activar el ambiente. |
-| La tarjeta de ICM o FTP no muestra la IP del host | En Docker Desktop no se detecta: escríbela en Ajustes › Inspire › Dirección del host. |
+| La tarjeta de ICM o FTP no muestra la IP del host | En Docker Desktop no se detecta: escríbela en Ajustes › General › Dirección del host. |
 | Digital Advantage Inbox o Banca en línea no inician sesión | Revisa Ajustes › Quadient Cloud: URL, Application ID y Client ID, y que la aplicación tenga almacén de usuarios de Quadient Cloud. |
 | Banca en línea no muestra estados de cuenta | El metadato distingue mayúsculas: confirma que los documentos tengan `DocType` = `accstt` (o el valor configurado) y que el ID del usuario sea el sujeto del documento. |
 | La importación de Scaler responde con error | Haz *Undeploy* de todos los workflows y vuelve a importar. |

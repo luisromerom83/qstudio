@@ -281,6 +281,10 @@ CATALOG: Dict[str, Dict[str, str]] = {
         "en-US": "The wizard mode is designer or cloud",
         "pt-BR": "O modo do assistente é designer ou cloud",
     },
+    "La carpeta permitida de Interactive debe tener el formato icm://Interactive/<carpeta>": {
+        "en-US": "The Interactive allowed folder must look like icm://Interactive/<folder>",
+        "pt-BR": "A pasta permitida do Interactive deve ter o formato icm://Interactive/<pasta>",
+    },
     "La URL de Quadient Cloud debe tener el formato https://<empresa>.quadientcloud.com": {
         "en-US": "The Quadient Cloud URL must look like https://<company>.quadientcloud.com",
         "pt-BR": "A URL do Quadient Cloud deve ter o formato https://<empresa>.quadientcloud.com",

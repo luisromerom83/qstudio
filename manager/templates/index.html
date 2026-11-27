@@ -241,6 +241,9 @@
       <!-- Start / restart / stop of the selected environment in progress (filled by renderServicesBusy) -->
       <div id="services-busy" class="hidden" role="status" aria-live="polite"></div>
 
+      <!-- Inspire version of the selected environment (filled by renderVersionEnvs) -->
+      <div id="services-version" class="hidden"></div>
+
       <!-- Services Architecture Diagram & Containers -->
       <div id="services-grid" class="w-full">
         <!-- Dynamic architecture view & containers -->
@@ -314,16 +317,16 @@
       <div class="settings-layout">
         <nav role="tablist" aria-orientation="vertical" aria-label="Ajustes" data-i18n-attr="aria-label:html.settingsTabs.aria" class="settings-tabs" onkeydown="handleSettingsTabKey(event)">
           <button type="button" role="tab" id="settings-tab-inspire" aria-controls="settings-panel-inspire" data-settings-tab="inspire" aria-selected="true" tabindex="0" onclick="switchSettingsTab('inspire')" class="settings-tab">
-            <i data-lucide="server" class="w-4 h-4"></i><span data-i18n="html.settingsTabs.inspire">Inspire</span>
+            <i data-lucide="server" class="w-4 h-4"></i><span data-i18n="html.settingsTabs.inspire">General</span>
           </button>
           <button type="button" role="tab" id="settings-tab-cloud" aria-controls="settings-panel-cloud" data-settings-tab="cloud" aria-selected="false" tabindex="-1" onclick="switchSettingsTab('cloud')" class="settings-tab">
-            <i data-lucide="cloud" class="w-4 h-4"></i><span data-i18n="html.settingsTabs.cloud">Quadient Cloud</span>
+            <i data-lucide="cloud" class="w-4 h-4"></i><span data-i18n="html.settingsTabs.cloud">Casos de uso</span>
           </button>
           <button type="button" role="tab" id="settings-tab-firebase" aria-controls="settings-panel-firebase" data-settings-tab="firebase" aria-selected="false" tabindex="-1" onclick="switchSettingsTab('firebase')" class="settings-tab">
             <i data-lucide="bell" class="w-4 h-4"></i><span data-i18n="html.settingsTabs.firebase">Firebase</span>
           </button>
           <button type="button" role="tab" id="settings-tab-ai" aria-controls="settings-panel-ai" data-settings-tab="ai" aria-selected="false" tabindex="-1" onclick="switchSettingsTab('ai')" class="settings-tab">
-            <i data-lucide="sparkles" class="w-4 h-4"></i><span data-i18n="html.settingsTabs.ai">IA y Designer</span>
+            <i data-lucide="sparkles" class="w-4 h-4"></i><span data-i18n="html.settingsTabs.ai">IA</span>
           </button>
           <button type="button" role="tab" id="settings-tab-backup" aria-controls="settings-panel-backup" data-settings-tab="backup" aria-selected="false" tabindex="-1" onclick="switchSettingsTab('backup')" class="settings-tab">
             <i data-lucide="folder-sync" class="w-4 h-4"></i><span data-i18n="html.settingsTabs.backup">Respaldo</span>
@@ -372,28 +375,6 @@
             </button>
           </div>
         </form>
-      </div>
-      <div class="max-w-2xl mx-auto bg-slate-900/50 p-6 sm:p-8 rounded-2xl border border-slate-800 space-y-5">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 class="text-lg font-bold text-white flex items-center gap-2">
-              <i data-lucide="arrow-up-circle" class="w-5 h-5 text-sky-400"></i>
-              <span data-i18n="html.versions.title">Versión de Inspire</span>
-            </h2>
-            <p class="text-xs text-slate-400 mt-1" data-i18n="html.versions.subtitle">Actualiza un ambiente a otra versión publicada en Azure Container Registry.</p>
-          </div>
-          <button type="button" onclick="loadInspireVersions(true)" class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-700 text-slate-200 hover:border-brand-500 hover:text-white transition">
-            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> <span data-i18n="html.versions.refresh">Consultar versiones</span>
-          </button>
-        </div>
-
-        <div class="flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-[11px] leading-snug text-amber-200">
-          <i data-lucide="triangle-alert" class="w-4 h-4 flex-shrink-0 mt-0.5"></i>
-          <span data-i18n-html="html.versions.warning">Se descargan las imágenes de la nueva versión (varios GB) y, si el ambiente está en ejecución, se reinicia con ellas. Al arrancar, Inspire migra sus bases de datos: <strong>no se puede regresar a la versión anterior con los mismos datos</strong>. Respalda antes el contenido exportándolo desde ICM.</span>
-        </div>
-
-        <div id="versions-status" class="text-xs text-slate-400"></div>
-        <div id="versions-envs" class="rounded-lg border border-slate-700 divide-y divide-slate-800 bg-slate-950 overflow-hidden"></div>
       </div>
       <div class="max-w-2xl mx-auto bg-slate-900/50 p-6 sm:p-8 rounded-2xl border border-slate-800 space-y-4">
         <div>
@@ -504,6 +485,11 @@
           <p class="text-xs text-slate-400 mt-1" data-i18n="html.demos.subtitle">Cada demo abre un documento de una aplicación de Quadient Cloud con acceso anónimo, sin login. Aparece como un caso de uso más al crear o editar un ambiente.</p>
         </div>
 
+        <div class="flex items-start gap-2.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3.5 py-2.5 text-[11px] leading-snug text-sky-200">
+          <i data-lucide="info" class="w-4 h-4 flex-shrink-0 mt-0.5"></i>
+          <span data-i18n-html="html.demos.anonymousNote">Los documentos definidos aquí deben venir de una aplicación de Digital Services con <strong>Identity Provider = Anonymous Access</strong>.</span>
+        </div>
+
         <div>
           <div id="demos-list" class="rounded-lg border border-slate-700 divide-y divide-slate-800 bg-slate-950 overflow-hidden"></div>
           <p id="demos-empty" class="hidden rounded-lg border border-dashed border-slate-700 px-3 py-3 text-[11px] text-slate-500" data-i18n="html.demos.empty">Todavía no hay demos personalizadas.</p>
@@ -608,19 +594,19 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label class="flex items-start gap-2.5 rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-3 cursor-pointer has-[:checked]:border-brand-500">
                 <input type="radio" name="ai-mode" value="designer" class="mt-0.5 accent-violet-500" onchange="renderAiMode()">
-                <span><span class="block text-xs font-semibold text-white">Inspire Designer</span>
+                <span><span class="block text-xs font-semibold text-white">Flex MCP</span>
                   <span class="block text-[10px] text-slate-400" data-i18n="html.ai.modeDesigner">Un WFD en Designer, guardado en ICM y producido con Scaler. Los datos del formulario son libres.</span></span>
               </label>
               <label class="flex items-start gap-2.5 rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-3 cursor-pointer has-[:checked]:border-brand-500">
                 <input type="radio" name="ai-mode" value="cloud" class="mt-0.5 accent-violet-500" onchange="renderAiMode()">
-                <span><span class="block text-xs font-semibold text-white">Quadient Cloud · Content Author</span>
+                <span><span class="block text-xs font-semibold text-white">Evolve MCP</span>
                   <span class="block text-[10px] text-slate-400" data-i18n="html.ai.modeCloud">Un template de Content Author sobre el base template de una vertical. Los campos nuevos usan los comodines de su data definition.</span></span>
               </label>
             </div>
           </fieldset>
 
           <fieldset id="ai-cloud-fields" data-ai-mode="cloud" class="space-y-3 pt-5 border-t border-slate-800">
-            <legend class="text-sm font-semibold text-white flex items-center gap-2 mb-2"><i data-lucide="cloud" class="w-4 h-4 text-violet-400"></i>Quadient Cloud</legend>
+            <legend class="text-sm font-semibold text-white flex items-center gap-2 mb-2"><i data-lucide="cloud" class="w-4 h-4 text-violet-400"></i>Evolve MCP</legend>
             <div>
               <label for="setting-ai-cloud-url" class="block text-xs font-semibold text-slate-300 uppercase mb-1" data-i18n="html.ai.cloudUrl">URL del tenant</label>
               <input type="url" id="setting-ai-cloud-url" oninput="renderAiMode()" maxlength="200" spellcheck="false" placeholder="https://empresa.quadientcloud.com" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-xs font-mono text-white focus:outline-none focus:border-brand-500">
@@ -688,7 +674,7 @@
           </fieldset>
 
           <fieldset data-ai-mode="designer" class="space-y-3 pt-5 border-t border-slate-800">
-            <legend class="text-sm font-semibold text-white flex items-center gap-2 mb-2"><i data-lucide="pen-tool" class="w-4 h-4 text-violet-400"></i><span data-i18n="html.ai.mcpTitle">Servidor MCP de Inspire Designer</span></legend>
+            <legend class="text-sm font-semibold text-white flex items-center gap-2 mb-2"><i data-lucide="pen-tool" class="w-4 h-4 text-violet-400"></i><span data-i18n="html.ai.mcpTitle">Flex MCP</span></legend>
             <div>
               <label for="setting-ai-mcp-url" class="block text-xs font-semibold text-slate-300 uppercase mb-1">URL</label>
               <input type="url" id="setting-ai-mcp-url" maxlength="300" spellcheck="false" placeholder="http://host.docker.internal:8080/mcp" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-xs font-mono text-white focus:outline-none focus:border-brand-500">
@@ -934,9 +920,19 @@
               </label>
             </div>
 
+            <!-- ICM folder outside the company root that Interactive production may read (ALLOW_DIRECTORIES) -->
+            <div id="new-allowed-dir-group" class="bg-slate-900/80 border border-slate-800 rounded-xl p-3 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <label for="new-env-allowed-dir" class="block text-xs font-semibold text-emerald-300" data-i18n="html.stack.allowedDir">Carpeta de ICM permitida fuera de la compañía</label>
+                <span class="text-[10px] text-emerald-400 font-mono bg-emerald-500/10 px-1.5 py-0.5 rounded">ALLOW_DIRECTORIES</span>
+              </div>
+              <input type="text" id="new-env-allowed-dir" maxlength="306" spellcheck="false" placeholder="icm://Interactive/ProductionConfigurations" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 placeholder:text-slate-600">
+              <span class="block text-[10px] text-slate-500 leading-snug" data-i18n-html="html.stack.allowedDirHint">La producción de Interactive solo lee la carpeta de la compañía y esta (con sus subcarpetas). Por defecto <code>ProductionConfigurations</code>, donde está <code>ChannelOutputDelivery.wfd</code>; sin ella falla con el error 8514. Vacío = solo la carpeta de la compañía.</span>
+            </div>
+
             <!-- Demo Mode Checkbox (Inside Interactive group) -->
             <div id="new-interactive-demo-group" class="bg-slate-900/80 border border-slate-800 rounded-xl p-3 flex items-start gap-3 transition">
-              <input type="checkbox" id="new-env-demo-mode" checked class="mt-1 w-4 h-4 rounded border-slate-700 text-emerald-600 bg-slate-950 focus:ring-emerald-500 cursor-pointer">
+              <input type="checkbox" id="new-env-demo-mode" onchange="toggleDemoDir('new')" checked class="mt-1 w-4 h-4 rounded border-slate-700 text-emerald-600 bg-slate-950 focus:ring-emerald-500 cursor-pointer">
               <label for="new-env-demo-mode" class="cursor-pointer">
                 <span class="block text-xs font-semibold text-white flex items-center gap-1.5">
                   <span data-i18n="html.stack.demoMode">Activar "Demo Mode" en Interactive</span>
@@ -946,6 +942,15 @@
                   Copia y monta automáticamente la configuración <code>demo-mode</code> (usuarios preconfigurados con contraseñas y avatares por vertical) en el directorio <code>config/demo-mode</code> de Inspire Interactive.
                 </span>
               </label>
+            </div>
+            <!-- Demo mode folder on this computer (users.json + images), shown while demo mode is on -->
+            <div id="new-demo-dir-group" class="bg-slate-900/80 border border-slate-800 rounded-xl p-3 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <label for="new-env-demo-mode-dir" class="block text-xs font-semibold text-emerald-300" data-i18n="html.stack.demoDir">Carpeta del modo demo (opcional)</label>
+                <span class="text-[10px] text-emerald-400 font-mono bg-emerald-500/10 px-1.5 py-0.5 rounded">config/demo-mode</span>
+              </div>
+              <input type="text" id="new-env-demo-mode-dir" placeholder="/home/usuario/QuadientDemos/demo-mode (vacío = volumen de Docker)" data-i18n-attr="placeholder:html.stack.demoDirPh" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 placeholder:text-slate-600">
+              <p class="text-[10px] text-slate-400 leading-relaxed" data-i18n-html="html.stack.demoDirHint">Carpeta de tu equipo con <code>users.json</code> y la carpeta <code>images</code>. Si está vacía se llena con los usuarios de ejemplo; lo que ya tenga no se sobrescribe. Edítala y reinicia el contenedor de Interactive para aplicar los cambios.</p>
             </div>
           </div>
 
@@ -1145,9 +1150,19 @@
               </label>
             </div>
 
+            <!-- ICM folder outside the company root that Interactive production may read (ALLOW_DIRECTORIES) -->
+            <div id="edit-allowed-dir-group" class="bg-slate-900/80 border border-slate-800 rounded-xl p-3 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <label for="edit-env-allowed-dir" class="block text-xs font-semibold text-emerald-300" data-i18n="html.stack.allowedDir">Carpeta de ICM permitida fuera de la compañía</label>
+                <span class="text-[10px] text-emerald-400 font-mono bg-emerald-500/10 px-1.5 py-0.5 rounded">ALLOW_DIRECTORIES</span>
+              </div>
+              <input type="text" id="edit-env-allowed-dir" maxlength="306" spellcheck="false" placeholder="icm://Interactive/ProductionConfigurations" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 placeholder:text-slate-600">
+              <span class="block text-[10px] text-slate-500 leading-snug" data-i18n-html="html.stack.allowedDirHint">La producción de Interactive solo lee la carpeta de la compañía y esta (con sus subcarpetas). Por defecto <code>ProductionConfigurations</code>, donde está <code>ChannelOutputDelivery.wfd</code>; sin ella falla con el error 8514. Vacío = solo la carpeta de la compañía.</span>
+            </div>
+
             <!-- Demo Mode Checkbox (Inside Interactive group) -->
             <div id="edit-interactive-demo-group" class="bg-slate-900/80 border border-slate-800 rounded-xl p-3 flex items-start gap-3 transition">
-              <input type="checkbox" id="edit-env-demo-mode" class="mt-1 w-4 h-4 rounded border-slate-700 text-emerald-600 bg-slate-950 focus:ring-emerald-500 cursor-pointer">
+              <input type="checkbox" id="edit-env-demo-mode" onchange="toggleDemoDir('edit')" class="mt-1 w-4 h-4 rounded border-slate-700 text-emerald-600 bg-slate-950 focus:ring-emerald-500 cursor-pointer">
               <label for="edit-env-demo-mode" class="cursor-pointer">
                 <span class="block text-xs font-semibold text-white flex items-center gap-1.5">
                   <span data-i18n="html.stack.demoMode">Activar "Demo Mode" en Interactive</span>
@@ -1156,6 +1171,15 @@
                   Monta automáticamente usuarios preconfigurados con contraseñas y avatares por vertical en <code>config/demo-mode</code>.
                 </span>
               </label>
+            </div>
+            <!-- Demo mode folder on this computer (users.json + images), shown while demo mode is on -->
+            <div id="edit-demo-dir-group" class="bg-slate-900/80 border border-slate-800 rounded-xl p-3 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <label for="edit-env-demo-mode-dir" class="block text-xs font-semibold text-emerald-300" data-i18n="html.stack.demoDir">Carpeta del modo demo (opcional)</label>
+                <span class="text-[10px] text-emerald-400 font-mono bg-emerald-500/10 px-1.5 py-0.5 rounded">config/demo-mode</span>
+              </div>
+              <input type="text" id="edit-env-demo-mode-dir" placeholder="/home/usuario/QuadientDemos/demo-mode (vacío = volumen de Docker)" data-i18n-attr="placeholder:html.stack.demoDirPh" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 placeholder:text-slate-600">
+              <p class="text-[10px] text-slate-400 leading-relaxed" data-i18n-html="html.stack.demoDirHint">Carpeta de tu equipo con <code>users.json</code> y la carpeta <code>images</code>. Si está vacía se llena con los usuarios de ejemplo; lo que ya tenga no se sobrescribe. Edítala y reinicia el contenedor de Interactive para aplicar los cambios.</p>
             </div>
           </div>
 

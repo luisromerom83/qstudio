@@ -303,7 +303,7 @@
 </tbody>
 </table>
 <h2 id="manual-8-ajustes">8. Ajustes</h2>
-<p>Ajustes está organizado en cuatro pestañas; el Studio recuerda la última que abriste.</p>
+<p>Ajustes está organizado en cinco pestañas (General, Casos de uso, Firebase, IA y Respaldo); el Studio recuerda la última que abriste.</p>
 <table>
 <thead>
 <tr>
@@ -314,39 +314,39 @@
 </thead>
 <tbody>
 <tr>
-<td>Inspire</td>
+<td>General</td>
 <td>Credenciales de Azure Container Registry &amp; Licencia</td>
 <td>Registro, usuario y token de Azure, y el servidor de licencias (<code>CX_LIC_SERVER</code>). <strong>Probar conexión ACR</strong> valida las credenciales. Deja el token en blanco para conservar el actual.</td>
 </tr>
 <tr>
-<td>Inspire</td>
-<td>Versión de Inspire</td>
-<td>Actualizar un ambiente a otra versión (ver sección 9).</td>
-</tr>
-<tr>
-<td>Inspire</td>
+<td>General</td>
 <td>Dirección del host</td>
 <td>IP o nombre con que otros equipos llegan a este (ICM, FTP). Se detecta sola en Linux; en Docker Desktop hay que escribirla.</td>
 </tr>
 <tr>
-<td>Quadient Cloud</td>
+<td>Casos de uso</td>
 <td>Quadient Cloud para Digital Advantage Inbox</td>
 <td>URL de Quadient Cloud, Application ID y Authentication Client ID de la aplicación de Digital Services. La aplicación necesita un almacén de usuarios con Inspire Authentication y autorregistro.</td>
 </tr>
 <tr>
-<td>Quadient Cloud</td>
+<td>Casos de uso</td>
 <td>Banca en línea</td>
 <td>Metadato y valor que identifican los estados de cuenta (por defecto <code>DocType</code> = <code>accstt</code>; distingue mayúsculas). Vacío muestra todos los documentos. Depende del apartado anterior. Incluye <strong>Generar estados de cuenta</strong> (ver abajo).</td>
 </tr>
 <tr>
-<td>Quadient Cloud</td>
+<td>Casos de uso</td>
 <td>Demos personalizadas</td>
-<td>Nombre, descripción, Application ID, Client ID y Document ID de cada demo con acceso anónimo. La aplicación debe tener el proveedor <em>Anonymous Access</em>.</td>
+<td>Nombre, descripción, Application ID, Client ID y Document ID de cada demo con acceso anónimo. Los documentos deben venir de una aplicación de Digital Services con <em>Identity Provider = Anonymous Access</em>.</td>
 </tr>
 <tr>
 <td>Firebase</td>
 <td>Firebase para Push Notifications Inbox</td>
 <td>Configuración web (<code>firebaseConfig</code>), VAPID key y cuenta de servicio (<code>serviceAccountKey.json</code>). El proyecto necesita Authentication (Email/Password), Firestore y Cloud Messaging.</td>
+</tr>
+<tr>
+<td>IA</td>
+<td>Asistente de documentos con IA</td>
+<td>Dónde construye el asistente (<strong>Flex MCP</strong>: Inspire Designer; <strong>Evolve MCP</strong>: Quadient Cloud · Content Author), token y modelo de Claude, y la URL del servidor MCP correspondiente.</td>
 </tr>
 <tr>
 <td>Respaldo</td>
@@ -356,7 +356,7 @@
 </tbody>
 </table>
 <p>Al guardar Quadient Cloud, Banca en línea, una demo o Firebase, los ambientes en ejecución toman la nueva configuración al momento, sin reiniciar.</p>
-<p><strong>Generar estados de cuenta (Ajustes › Quadient Cloud › Banca en línea)</strong></p>
+<p><strong>Generar estados de cuenta (Ajustes › Casos de uso › Banca en línea)</strong></p>
 <p>Descarga un JSON con los estados de cuenta mensuales de los usuarios elegidos, con las mismas cuentas, saldos y movimientos que ven en el portal de Banca en línea, para usarlo como entrada del proceso que genera los documentos.</p>
 <ol>
 <li>Activa un ambiente con <strong>Banca en línea</strong>.</li>
@@ -380,11 +380,11 @@
 <li>Crea los ambientes con los mismos casos de uso y actívalos.</li>
 <li>Importa el contenido en ICM y, después, la configuración de Scaler y las variables de ICM.</li>
 </ol>
-<p><strong>Actualizar la versión de Inspire (Ajustes › Inspire › Versión de Inspire)</strong></p>
+<p><strong>Actualizar la versión de Inspire (Servicios y logs)</strong></p>
 <ol>
 <li>Respalda el contenido exportándolo desde ICM.</li>
-<li>Pulsa <strong>Consultar versiones</strong>; se listan las versiones completas disponibles en Azure.</li>
-<li>En el ambiente, elige la <strong>Nueva versión</strong> y pulsa <strong>Actualizar</strong>; confirma.</li>
+<li>En <strong>Servicios y logs</strong>, selecciona el ambiente; arriba de sus servicios aparece su versión actual y las versiones completas disponibles en Azure (el botón ↻ las vuelve a consultar).</li>
+<li>Elige la nueva versión y pulsa <strong>Actualizar</strong>; confirma.</li>
 <li>El Studio descarga las imágenes (varios GB). Si el ambiente está en ejecución, lo reinicia con la nueva versión; si está detenido, la usará la próxima vez que lo actives.</li>
 </ol>
 <p>Al arrancar, Inspire migra sus bases de datos: no se puede regresar a la versión anterior con los mismos datos.</p>
@@ -416,7 +416,7 @@
 </tr>
 <tr>
 <td>La tarjeta de ICM o FTP no muestra la IP del host</td>
-<td>En Docker Desktop no se detecta: escríbela en Ajustes › Inspire › Dirección del host.</td>
+<td>En Docker Desktop no se detecta: escríbela en Ajustes › General › Dirección del host.</td>
 </tr>
 <tr>
 <td>Digital Advantage Inbox o Banca en línea no inician sesión</td>

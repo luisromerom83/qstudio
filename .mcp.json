@@ -2,7 +2,7 @@
   "mcpServers": {
     "quadient-cloud": {
       "type": "http",
-      "url": "https://presalesnadev.quadientcloud.com/mcp"
+      "url": "https://presaleslatam1.quadientcloud.com/mcp"
     }
   }
 }

@@ -11,6 +11,8 @@ let useCaseCatalog = [];        // from /api/config: bundled use cases (use-case
 let dasDemos = [];
 let hostSettings = null;        // from /api/config: {configured, detected} address of this computer on the network              // from /api/config: custom demos (anonymous Quadient Cloud documents)
 const busyEnvs = new Map();     // envId -> {kind: "activate"|"stop", label, step, total}
+// The restart button of each container card: labelled, so it is not mistaken for a refresh of the view
+const RESTART_BTN = "inline-flex items-center gap-1.5 text-xs font-semibold px-2 py-1 rounded-md border border-sky-500/30 bg-sky-600/15 text-sky-300 hover:bg-sky-600/30 hover:text-white transition disabled:opacity-60 disabled:pointer-events-none";
 let lastEnvSnapshot = "";
 
 const ENV_REFRESH_MS = 15000;
@@ -111,9 +113,9 @@ function switchTab(tabId) {
   } else if (tabId === "services") {
     populateServicesSelect();
     renderServicesView();
+    loadInspireVersions();
   } else if (tabId === "settings") {
     switchSettingsTab(savedSettingsTab());
-    loadInspireVersions();
   } else if (tabId === "help") {
     loadHelp();
   }
@@ -762,15 +764,15 @@ async function handleImportSettings(input) {
 }
 
 // ------------------------------------------------------------------------------
-// Inspire version: move an environment to another version published in Azure (Settings)
+// Inspire version: move an environment to another version published in Azure (Services)
 // ------------------------------------------------------------------------------
 let inspireVersions = null;      // [{version, missing: [component]}] from /api/inspire-versions
 let inspireVersionsError = "";
 
 async function loadInspireVersions(force = false) {
   if (inspireVersions && !force) return renderVersionEnvs();
-  const status = document.getElementById("versions-status");
-  if (status) status.textContent = t("app.versions.loading");
+  inspireVersions = null;
+  renderVersionEnvs();  // shows "checking versions" while Azure answers
   try {
     const res = await fetch("/api/inspire-versions");
     const data = await res.json();
@@ -825,49 +827,60 @@ async function renderNewEnvVersions() {
   hint.textContent = t("app.newEnv.versionHint");
 }
 
+// The selected environment in Services shows its Inspire version and lets you move it to another one
 function renderVersionEnvs() {
-  const list = document.getElementById("versions-envs");
-  const status = document.getElementById("versions-status");
-  if (!list || !status) return;
-  if (inspireVersions === null) return;
-  const complete = inspireVersions.filter(v => !v.missing.length);
-  status.textContent = inspireVersionsError
-    ? t("app.versions.error", { error: inspireVersionsError })
-    : t("app.versions.available", { list: complete.map(v => v.version).join(", ") || "—" });
-  list.classList.toggle("hidden", !allEnvironments.length);
-  list.innerHTML = allEnvironments.map(env => {
-    const busy = busyEnvs.get(env.id);
-    const current = env.version || "17.5-latest";
-    const options = inspireVersions.map(v => {
-      const label = v.missing.length ? `${v.version} — ${t("app.versions.missing", { list: v.missing.join(", ") })}` : v.version;
-      return `<option value="${escapeHtml(v.version)}" ${v.missing.length || v.version === current ? "disabled" : ""}>${escapeHtml(label)}${v.version === current ? ` (${t("app.versions.current")})` : ""}</option>`;
-    }).join("");
-    const firstFree = inspireVersions.find(v => !v.missing.length && v.version !== current);
-    return `
-      <div class="flex flex-col sm:flex-row sm:items-center gap-3 px-3.5 py-3">
+  const box = document.getElementById("services-version");
+  const select = document.getElementById("service-env-select");
+  if (!box) return;
+  const env = allEnvironments.find(e => e.id === (select ? select.value : null));
+  box.classList.toggle("hidden", !env);
+  if (!env) { box.innerHTML = ""; return; }
+  const current = env.version || "17.5-latest";
+  const busy = busyEnvs.get(env.id);
+  const versions = inspireVersions || [];
+  const complete = versions.filter(v => !v.missing.length);
+  const firstFree = versions.find(v => !v.missing.length && v.version !== current);
+  const status = inspireVersions === null
+    ? t("app.versions.loading")
+    : inspireVersionsError
+      ? t("app.versions.error", { error: inspireVersionsError })
+      : t("app.versions.available", { list: complete.map(v => v.version).join(", ") || "—" });
+  const options = versions.map(v => {
+    const label = v.missing.length ? `${v.version} — ${t("app.versions.missing", { list: v.missing.join(", ") })}` : v.version;
+    return `<option value="${escapeHtml(v.version)}" ${v.missing.length || v.version === current ? "disabled" : ""}>${escapeHtml(label)}${v.version === current ? ` (${t("app.versions.current")})` : ""}</option>`;
+  }).join("");
+  // Keep the version the user already picked when the box is redrawn (progress polling, auto-refresh)
+  const picked = document.getElementById(`version-select-${env.id}`)?.value;
+  const disabled = busy || !firstFree ? "disabled" : "";
+  box.innerHTML = `
+    <div class="rounded-2xl border border-slate-800 bg-slate-900/50 px-4 py-3 space-y-2">
+      <div class="flex flex-col sm:flex-row sm:items-center gap-3">
         <div class="min-w-0 flex-1">
-          <p class="text-xs font-semibold text-white truncate">${escapeHtml(env.name)}</p>
-          <p class="text-[11px] text-slate-400">${t("app.versions.currentLabel")} <span class="font-mono text-slate-200">${escapeHtml(current)}</span> · ${escapeHtml(statusLabel(env.status))}</p>
-          ${busy ? `<p class="text-[11px] text-sky-300 mt-1 flex items-center gap-1.5"><i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i>${escapeHtml(busy.label || "")}</p>` : ""}
+          <p class="text-xs font-semibold text-white flex items-center gap-2">
+            <i data-lucide="arrow-up-circle" class="w-4 h-4 text-sky-400"></i>${t("html.versions.title")}:
+            <span class="font-mono text-slate-200">${escapeHtml(current)}</span>
+          </p>
+          <p class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(status)}</p>
         </div>
         <div class="flex items-center gap-2">
-          <select id="version-select-${escapeHtml(env.id)}" ${busy || !firstFree ? "disabled" : ""} aria-label="${t("app.versions.newVersion")}"
-            class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-brand-500 disabled:opacity-50">
+          <select id="version-select-${escapeHtml(env.id)}" ${disabled} aria-label="${t("app.versions.newVersion")}"
+            class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-brand-500 disabled:opacity-50">
             ${options}
           </select>
-          <button type="button" onclick="upgradeEnvironmentVersion('${escapeHtml(env.id)}')" ${busy || !firstFree ? "disabled" : ""}
+          <button type="button" onclick="upgradeEnvironmentVersion('${escapeHtml(env.id)}')" ${disabled}
             class="whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold bg-brand-600 hover:bg-brand-500 text-white disabled:opacity-40 disabled:pointer-events-none">
             ${t("app.versions.update")}
           </button>
+          <button type="button" onclick="loadInspireVersions(true)" title="${t("html.versions.refresh")}" aria-label="${t("html.versions.refresh")}"
+            class="p-1.5 rounded-lg border border-slate-700 text-slate-300 hover:text-white hover:border-brand-500">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+          </button>
         </div>
-      </div>`;
-  }).join("");
-  // Preselect the newest complete version that isn't the current one
-  allEnvironments.forEach(env => {
-    const select = document.getElementById(`version-select-${env.id}`);
-    const first = inspireVersions.find(v => !v.missing.length && v.version !== (env.version || "17.5-latest"));
-    if (select && first) select.value = first.version;
-  });
+      </div>
+      ${firstFree && !busy ? `<p class="flex items-start gap-1.5 text-[10px] leading-snug text-amber-300/90"><i data-lucide="triangle-alert" class="w-3.5 h-3.5 flex-shrink-0"></i><span>${t("html.versions.warning")}</span></p>` : ""}
+    </div>`;
+  const sel = document.getElementById(`version-select-${env.id}`);
+  if (sel && firstFree) sel.value = versions.some(v => v.version === picked && !v.missing.length && v.version !== current) ? picked : firstFree.version;
   lucide.createIcons();
 }
 
@@ -1741,9 +1754,18 @@ function toggleScalerSharedFolder() {
   }
 }
 
+// The demo mode folder field only matters while demo mode is on
+function toggleDemoDir(prefix) {
+  const chk = document.getElementById(`${prefix}-env-demo-mode`);
+  const group = document.getElementById(`${prefix}-demo-dir-group`);
+  if (chk && group) group.classList.toggle("hidden", !chk.checked);
+}
+
 function toggleNewEnvInteractiveGroup() {
   const chk = document.getElementById("new-env-enable-interactive");
   const demoGroup = document.getElementById("new-interactive-demo-group");
+  document.getElementById("new-allowed-dir-group")?.classList.toggle("opacity-40", !chk?.checked);
+  document.getElementById("new-allowed-dir-group")?.classList.toggle("pointer-events-none", !chk?.checked);
   const demoChk = document.getElementById("new-env-demo-mode");
   if (!chk || !demoGroup) return;
   if (chk.checked) {
@@ -1752,14 +1774,22 @@ function toggleNewEnvInteractiveGroup() {
     demoGroup.classList.add("opacity-40", "pointer-events-none");
     if (demoChk) demoChk.checked = false;
   }
+  toggleDemoDir("new");
 }
+
+// ICM folder outside the company root that Interactive production may read; same default as the server
+const DEFAULT_INTERACTIVE_ALLOWED_DIR = "icm://Interactive/ProductionConfigurations";
 
 function openNewEnvModal() {
   const modal = document.getElementById("new-env-modal");
+  const allowedDirInput = document.getElementById("new-env-allowed-dir");
+  if (allowedDirInput) allowedDirInput.value = DEFAULT_INTERACTIVE_ALLOWED_DIR;
   const storageInput = document.getElementById("new-env-storage-path");
   if (storageInput) storageInput.value = "";
   const shareInput = document.getElementById("new-env-scaler-sharedfolder");
   if (shareInput) shareInput.value = "";
+  const demoDirInput = document.getElementById("new-env-demo-mode-dir");
+  if (demoDirInput) demoDirInput.value = "";
   const jobsInput = document.getElementById("new-env-scaler-jobs-dir");
   if (jobsInput) jobsInput.value = "";
   const chkInteractive = document.getElementById("new-env-enable-interactive");
@@ -1810,6 +1840,7 @@ async function handleCreateEnvSubmit(e) {
   const enableScaler = chkScaler ? chkScaler.checked : true;
   const scalerSharedfolder = document.getElementById("new-env-scaler-sharedfolder")?.value.trim() || "";
   const scalerJobsDir = document.getElementById("new-env-scaler-jobs-dir")?.value.trim() || "";
+  const allowedDir = document.getElementById("new-env-allowed-dir")?.value.trim() ?? "";
   const chkKafka = document.getElementById("new-env-enable-kafka");
   const enableKafka = chkKafka ? chkKafka.checked : false;
   const chkFtp = document.getElementById("new-env-enable-ftp");
@@ -1825,7 +1856,9 @@ async function handleCreateEnvSubmit(e) {
     enable_interactive: enableInteractive,
     enable_scaler: enableScaler,
     scaler_sharedfolder: scalerSharedfolder,
+    demo_mode_dir: document.getElementById("new-env-demo-mode-dir")?.value.trim() || "",
     scaler_jobs_dir: scalerJobsDir,
+    interactive_allowed_dir: allowedDir,
     enable_kafka: enableKafka,
     use_cases: selectedUseCases("new"),
     enable_ftp: enableFtp,
@@ -2099,6 +2132,8 @@ function toggleEditScalerGroup() {
 function toggleEditInteractiveGroup() {
   const chk = document.getElementById("edit-env-enable-interactive");
   const demoGroup = document.getElementById("edit-interactive-demo-group");
+  document.getElementById("edit-allowed-dir-group")?.classList.toggle("opacity-40", !chk?.checked);
+  document.getElementById("edit-allowed-dir-group")?.classList.toggle("pointer-events-none", !chk?.checked);
   const demoChk = document.getElementById("edit-env-demo-mode");
   if (!chk || !demoGroup) return;
   if (chk.checked) {
@@ -2107,6 +2142,7 @@ function toggleEditInteractiveGroup() {
     demoGroup.classList.add("opacity-40", "pointer-events-none");
     if (demoChk) demoChk.checked = false;
   }
+  toggleDemoDir("edit");
 }
 
 function openEditEnvModal(envId) {
@@ -2131,6 +2167,10 @@ function openEditEnvModal(envId) {
   const jobsInput = document.getElementById("edit-env-scaler-jobs-dir");
   if (jobsInput) jobsInput.value = env.scaler_jobs_dir || "";
 
+  // Environments created before this setting existed use the default
+  const allowedDirInput = document.getElementById("edit-env-allowed-dir");
+  if (allowedDirInput) allowedDirInput.value = env.interactive_allowed_dir ?? DEFAULT_INTERACTIVE_ALLOWED_DIR;
+
   const chkKafka = document.getElementById("edit-env-enable-kafka");
   if (chkKafka) chkKafka.checked = Boolean(env.enable_kafka);
   renderConfigBackups(env);
@@ -2143,6 +2183,9 @@ function openEditEnvModal(envId) {
 
   const chkDemo = document.getElementById("edit-env-demo-mode");
   if (chkDemo) chkDemo.checked = Boolean(env.demo_mode);
+  const demoDirInput = document.getElementById("edit-env-demo-mode-dir");
+  if (demoDirInput) demoDirInput.value = env.demo_mode_dir || "";
+  toggleDemoDir("edit");
 
   toggleEditScalerGroup();
   toggleEditInteractiveGroup();
@@ -2203,6 +2246,7 @@ async function handleEditEnvSubmit(e) {
   const enableScaler = document.getElementById("edit-env-enable-scaler")?.checked ?? true;
   const scalerSharedfolder = document.getElementById("edit-env-scaler-sharedfolder")?.value.trim() || "";
   const scalerJobsDir = document.getElementById("edit-env-scaler-jobs-dir")?.value.trim() || "";
+  const allowedDir = document.getElementById("edit-env-allowed-dir")?.value.trim() ?? "";
   const enableKafka = document.getElementById("edit-env-enable-kafka")?.checked ?? false;
   const enableFtp = document.getElementById("edit-env-enable-ftp")?.checked ?? false;
   const demoMode = document.getElementById("edit-env-demo-mode")?.checked ?? false;
@@ -2212,8 +2256,10 @@ async function handleEditEnvSubmit(e) {
     description: desc,
     enable_interactive: enableInteractive,
     enable_scaler: enableScaler,
+    demo_mode_dir: document.getElementById("edit-env-demo-mode-dir")?.value.trim() || "",
     scaler_sharedfolder: scalerSharedfolder,
     scaler_jobs_dir: scalerJobsDir,
+    interactive_allowed_dir: allowedDir,
     enable_kafka: enableKafka,
     use_cases: selectedUseCases("edit"),
     enable_ftp: enableFtp,
@@ -2441,10 +2487,11 @@ function renderNodeBox({ title, container, defaultPort, internalPort, type, env,
     <div class="node-box rounded-xl p-4 flex flex-col justify-between space-y-3 shadow-md">
       <div class="space-y-2">
         <!-- Node Title & State -->
-        <div class="flex items-center justify-between gap-2 border-b border-slate-800/80 pb-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2">
           <div class="flex items-center gap-2 min-w-0">
             <span class="w-2 h-2 rounded-full flex-shrink-0 ${isUp ? 'bg-emerald-400' : 'bg-slate-500'}"></span>
-            <h4 class="text-xs font-mono font-bold text-white tracking-wide truncate" title="${escapeHtml(title)}">
+            <!-- Wraps instead of cutting: in a narrow card "INTERACTIVE BASE SERVER" and "INTERACTIVE IPS" looked the same -->
+            <h4 class="text-xs font-mono font-bold text-white tracking-wide leading-snug break-words min-w-0" title="${escapeHtml(title)}">
               ${escapeHtml(title)}
             </h4>
             ${hint ? productHint(hint, "light") : ""}
@@ -2535,8 +2582,8 @@ function renderNodeBox({ title, container, defaultPort, internalPort, type, env,
             <i data-lucide="terminal" class="w-3.5 h-3.5 text-emerald-400"></i> Logs
           </button>
           <div class="flex items-center gap-1">
-            <button onclick="containerAction('${escapeHtml(container.name)}', 'restart')" class="p-1.5 hover:text-white text-slate-400 rounded-md hover:bg-slate-800 transition" title="${t("app.services.restart")}">
-              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <button onclick="containerAction('${escapeHtml(container.name)}', 'restart', this)" class="${RESTART_BTN}" title="${t("app.services.restart")}: ${escapeHtml(container.name)}">
+              <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i> ${t("app.services.restartShort")}
             </button>
             ${isUp ? `
               <button onclick="containerAction('${escapeHtml(container.name)}', 'stop')" class="p-1.5 hover:text-rose-400 text-slate-400 rounded-md hover:bg-slate-800 transition" title="${t("app.services.stop")}">
@@ -2593,6 +2640,7 @@ function renderServicesBusy() {
 function renderServicesView() {
   const container = document.getElementById("services-grid");
   container.innerHTML = "";
+  renderVersionEnvs();
 
   if (allEnvironments.length === 0) {
     container.innerHTML = `
@@ -3283,8 +3331,8 @@ function renderServicesView() {
                   <button onclick="openLogs('${escapeHtml(c.name)}')" class="text-xs text-slate-400 hover:text-white flex items-center gap-1">
                     <i data-lucide="terminal" class="w-3.5 h-3.5"></i> Logs
                   </button>
-                  <button onclick="containerAction('${escapeHtml(c.name)}', 'restart')" class="p-1 hover:text-white text-slate-400 rounded">
-                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                  <button onclick="containerAction('${escapeHtml(c.name)}', 'restart', this)" class="${RESTART_BTN}" title="${t("app.services.restart")}: ${escapeHtml(c.name)}">
+                    <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i> ${t("app.services.restartShort")}
                   </button>
                 </div>
               </div>
@@ -4420,8 +4468,15 @@ async function resetArchitectureLayout() {
   }
 }
 
-async function containerAction(containerName, action) {
-  showAlert("info", t("app.services.runningAction", { action, name: containerName }));
+async function containerAction(containerName, action, button = null) {
+  const verb = { restart: "app.services.restart", stop: "app.services.stop", start: "app.services.start" }[action];
+  showAlert("info", t("app.services.runningAction", { action: verb ? t(verb).toLowerCase() : action, name: containerName }));
+  // The button shows that Docker is working on it until the view is drawn again
+  if (button) {
+    button.disabled = true;
+    const icon = button.querySelector("svg, i");
+    if (icon) icon.classList.add("animate-spin");
+  }
   try {
     const res = await fetch(`/api/containers/${containerName}/action`, {
       method: "POST",

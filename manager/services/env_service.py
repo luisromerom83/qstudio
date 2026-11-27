@@ -32,6 +32,21 @@ ENV_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 # Docker image tag grammar
 VERSION_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$")
 
+# ICM folder outside the company root that Interactive's Production Server may read (ALLOW_DIRECTORIES,
+# subfolders included). ProductionConfigurations holds the shared ChannelOutputDelivery.wfd; without it
+# Interactive production fails with "Critical error 8514 ... Check allowed directories".
+DEFAULT_INTERACTIVE_ALLOWED_DIR = "icm://Interactive/ProductionConfigurations"
+# Goes into the compose YAML inside double quotes: no quotes, backslashes, $ (compose interpolation) or newlines
+ALLOWED_DIR_RE = re.compile(r'^icm://[^"\\$`\r\n]{1,300}$')
+
+
+def _clean_allowed_dir(value: Any) -> str:
+    """Validates the Interactive allowed ICM directory; empty means only the company root."""
+    value = str(value or "").strip().rstrip("/")
+    if value and not ALLOWED_DIR_RE.match(value):
+        raise ValueError("La carpeta permitida de Interactive debe tener el formato icm://Interactive/<carpeta>")
+    return value
+
 # Per-environment look and feel of the use cases (logo + three colors)
 BRAND_COLOR_KEYS = ("primary", "secondary", "tertiary")
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -1186,9 +1201,15 @@ class EnvService:
         enable_scaler = bool(data.get("enable_scaler", True))
         scaler_sharedfolder = data.get("scaler_sharedfolder", "").strip() if enable_scaler else ""
         scaler_jobs_dir = data.get("scaler_jobs_dir", "").strip() if enable_scaler else ""
+        try:
+            interactive_allowed_dir = _clean_allowed_dir(data.get("interactive_allowed_dir", DEFAULT_INTERACTIVE_ALLOWED_DIR))
+        except ValueError as e:
+            return False, str(e), None
         enable_kafka = bool(data.get("enable_kafka", False))
         use_cases = self._clean_use_cases(data.get("use_cases", []))
         enable_ftp = bool(data.get("enable_ftp", False))
+        # Folder on this computer holding the demo mode users.json and pictures (empty = a Docker volume)
+        demo_mode_dir = (data.get("demo_mode_dir") or "").strip() if (enable_interactive and data.get("demo_mode")) else ""
 
         # Handle custom requested port
         req_inter_port = data.get("interactive_port")
@@ -1238,8 +1259,15 @@ class EnvService:
                 scaler_sharedfolder = _normalize_host_path(scaler_sharedfolder)
             if enable_scaler and scaler_jobs_dir:
                 scaler_jobs_dir = _normalize_host_path(scaler_jobs_dir)
+            if demo_mode_dir:
+                demo_mode_dir = _normalize_host_path(demo_mode_dir)
         except ValueError as e:
             return False, str(e), None
+
+        if demo_mode_dir:
+            code, out, err = _prepare_host_dir(demo_mode_dir, "/demo", "/demo")
+            if code != 0:
+                return False, f"Error al preparar la carpeta del modo demo en el host '{demo_mode_dir}': {err or out}", None
 
         if custom_storage_dir:
             # Create host directories and assign open permissions
@@ -1294,8 +1322,9 @@ class EnvService:
             env_id, project_name, ports, version, demo_mode=demo_mode, target_dir=target_dir,
             custom_storage_dir=custom_storage_dir, enable_interactive=enable_interactive,
             enable_scaler=enable_scaler, scaler_sharedfolder=scaler_sharedfolder,
-            scaler_jobs_dir=scaler_jobs_dir,
-            enable_kafka=enable_kafka, use_cases=use_cases, enable_ftp=enable_ftp
+            scaler_jobs_dir=scaler_jobs_dir, demo_mode_dir=demo_mode_dir,
+            enable_kafka=enable_kafka, use_cases=use_cases, enable_ftp=enable_ftp,
+            interactive_allowed_dir=interactive_allowed_dir
         )
         with open(compose_file, "w", encoding="utf-8") as f:
             f.write(compose_content)
@@ -1308,10 +1337,12 @@ class EnvService:
             "description": description,
             "version": version,
             "demo_mode": demo_mode,
+            "demo_mode_dir": demo_mode_dir,
             "enable_interactive": enable_interactive,
             "enable_scaler": enable_scaler,
             "scaler_sharedfolder": scaler_sharedfolder,
             "scaler_jobs_dir": scaler_jobs_dir,
+            "interactive_allowed_dir": interactive_allowed_dir,
             "enable_kafka": enable_kafka,
             "use_cases": use_cases,
             "enable_ftp": enable_ftp,
@@ -1324,7 +1355,7 @@ class EnvService:
                 "pgdata": f"{custom_storage_dir}/pgdata" if custom_storage_dir else f"/var/lib/docker/volumes/{project_name}_pgdata_{env_id}/_data",
                 "icmdata": f"{custom_storage_dir}/icmdata" if custom_storage_dir else f"/var/lib/docker/volumes/{project_name}_icmdata_{env_id}/_data",
                 **({"filestore": f"{custom_storage_dir}/filestore" if custom_storage_dir else f"/var/lib/docker/volumes/{project_name}_filestore_{env_id}/_data"} if enable_interactive else {}),
-                **({"demomode": f"{custom_storage_dir}/demomode" if custom_storage_dir else f"/var/lib/docker/volumes/{project_name}_demomode_{env_id}/_data"} if (enable_interactive and demo_mode) else {}),
+                **({"demomode": demo_mode_dir or (f"{custom_storage_dir}/demomode" if custom_storage_dir else f"/var/lib/docker/volumes/{project_name}_demomode_{env_id}/_data")} if (enable_interactive and demo_mode) else {}),
                 **({"sharedfolder": scaler_sharedfolder if scaler_sharedfolder else (f"{custom_storage_dir}/sharedfolder" if custom_storage_dir else f"/var/lib/docker/volumes/{project_name}_sharedfolder_{env_id}/_data")} if enable_scaler else {}),
                 **({"jobsdir": scaler_jobs_dir if scaler_jobs_dir else (f"{custom_storage_dir}/jobsdir" if custom_storage_dir else f"/var/lib/docker/volumes/{project_name}_jobsdir_{env_id}/_data")} if enable_scaler else {}),
                 **({"ftpdata": f"/var/lib/docker/volumes/{project_name}_ftpdata_{env_id}/_data"} if enable_ftp else {})
@@ -1548,10 +1579,25 @@ class EnvService:
             target["demo_mode"] = new_demo
             if new_demo:
                 target.setdefault("volumes", {})["demomode"] = f"{target['project_name']}_demomode_{env_id}"
-                target.setdefault("volume_locations", {})["demomode"] = f"/var/lib/docker/volumes/{target['project_name']}_demomode_{env_id}/_data"
+                target.setdefault("volume_locations", {})["demomode"] = self._demo_mode_location(target)
             else:
                 target.get("volumes", {}).pop("demomode", None)
                 target.get("volume_locations", {}).pop("demomode", None)
+
+        # Demo mode folder on this computer (empty = back to a Docker volume)
+        if "demo_mode_dir" in data:
+            d_dir = (data.get("demo_mode_dir") or "").strip()
+            if d_dir:
+                try:
+                    d_dir = _normalize_host_path(d_dir)
+                except ValueError as e:
+                    return False, str(e)
+                code, out, err = _prepare_host_dir(d_dir, "/demo", "/demo")
+                if code != 0:
+                    return False, f"Error al preparar la carpeta del modo demo en el host '{d_dir}': {err or out}"
+            target["demo_mode_dir"] = d_dir
+            if target.get("demo_mode"):
+                target.setdefault("volume_locations", {})["demomode"] = self._demo_mode_location(target)
 
         # Interactive stack
         if "enable_interactive" in data:
@@ -1586,6 +1632,13 @@ class EnvService:
             target["scaler_jobs_dir"] = j_dir
             if target.get("enable_scaler") and j_dir:
                 _prepare_host_dir(j_dir, "/jobs", "/jobs")
+
+        # ICM folder outside the company root that Interactive production may read
+        if "interactive_allowed_dir" in data:
+            try:
+                target["interactive_allowed_dir"] = _clean_allowed_dir(data["interactive_allowed_dir"])
+            except ValueError as e:
+                return False, str(e)
 
         # Scaler stack
         if "enable_scaler" in data:
@@ -1625,7 +1678,7 @@ class EnvService:
         self._rewrite_compose(target)
         is_running = target.get("status") in ["running", "partial"]
 
-        ok, msg = self._rebind_scaler_volumes(target)
+        ok, msg = self._rebind_host_volumes(target)
         if not ok:
             # Nothing is saved: put the previous compose back and bring back any container already removed
             self._rewrite_compose(original)
@@ -1641,7 +1694,7 @@ class EnvService:
         # Use cases turned on or off, look & feel, name: the use-cases container takes them without restarting
         containers_changed = any(original.get(k) != target.get(k) for k in (
             "enable_interactive", "enable_scaler", "scaler_sharedfolder", "scaler_jobs_dir", "enable_kafka",
-            "enable_ftp", "demo_mode", "version")) or bool(original.get("use_cases")) != bool(target.get("use_cases"))
+            "enable_ftp", "demo_mode", "demo_mode_dir", "version", "interactive_allowed_dir")) or bool(original.get("use_cases")) != bool(target.get("use_cases"))
         if not containers_changed:
             self._save_environments(envs)
             if not target.get("use_cases"):
@@ -1702,23 +1755,34 @@ class EnvService:
             time.sleep(1)
         return False
 
-    def _scaler_volume_targets(self, target: Dict[str, Any]) -> Dict[str, Optional[str]]:
-        """Volume name -> host folder it must be bound to (None = Docker-managed)."""
+    def _host_volume_targets(self, target: Dict[str, Any]) -> Dict[str, Optional[str]]:
+        """Volume name -> host folder it must be bound to (None = Docker-managed): the Scaler folders and the
+        demo mode folder, each only when its service is on."""
         storage = target.get("storage_path")
         custom = storage if storage and storage != "docker_default" else None
+        fields = []
+        if target.get("enable_scaler", True):
+            fields += [("sharedfolder", "scaler_sharedfolder"), ("jobsdir", "scaler_jobs_dir")]
+        if target.get("enable_interactive", True) and target.get("demo_mode"):
+            fields.append(("demomode", "demo_mode_dir"))
         targets = {}
-        for key, field in (("sharedfolder", "scaler_sharedfolder"), ("jobsdir", "scaler_jobs_dir")):
+        for key, field in fields:
             path = target.get(field, "") or (f"{custom}/{key}" if custom else None)
             targets[f"{target['project_name']}_{key}_{target['id']}"] = path
         return targets
 
-    def _rebind_scaler_volumes(self, target: Dict[str, Any]) -> Tuple[bool, str]:
-        """Scaler folders are named volumes bound to a host path. Docker fixes that path when the
-        volume is created and compose won't recreate it unattended, so a changed folder only takes
-        effect once the volume is removed and compose creates it again with the new path."""
-        if not target.get("enable_scaler", True):
-            return True, ""
-        for volume, wanted in self._scaler_volume_targets(target).items():
+    def _demo_mode_location(self, target: Dict[str, Any]) -> str:
+        """Where the demo mode files are on this computer: the chosen folder, or the volume's own folder."""
+        storage = target.get("storage_path")
+        custom = storage if storage and storage != "docker_default" else None
+        return target.get("demo_mode_dir") or (f"{custom}/demomode" if custom else
+                                               f"/var/lib/docker/volumes/{target['project_name']}_demomode_{target['id']}/_data")
+
+    def _rebind_host_volumes(self, target: Dict[str, Any]) -> Tuple[bool, str]:
+        """Scaler folders and the demo mode folder are named volumes bound to a host path. Docker fixes that
+        path when the volume is created and compose won't recreate it unattended, so a changed folder only
+        takes effect once the volume is removed and compose creates it again with the new path."""
+        for volume, wanted in self._host_volume_targets(target).items():
             code, out, _ = DockerService._run_cmd(f"docker volume inspect {shlex.quote(volume)}")
             if code != 0:
                 continue  # Not created yet: compose will create it with the new path
@@ -1766,9 +1830,12 @@ class EnvService:
             enable_scaler=target.get("enable_scaler", True),
             scaler_sharedfolder=target.get("scaler_sharedfolder", ""),
             scaler_jobs_dir=target.get("scaler_jobs_dir", ""),
+            demo_mode_dir=target.get("demo_mode_dir", ""),
             enable_kafka=target.get("enable_kafka", False),
             use_cases=target.get("use_cases", []),
-            enable_ftp=target.get("enable_ftp", False)
+            enable_ftp=target.get("enable_ftp", False),
+            # Environments created before this setting existed get the default
+            interactive_allowed_dir=target.get("interactive_allowed_dir", DEFAULT_INTERACTIVE_ALLOWED_DIR)
         )
         with open(target["compose_file"], "w", encoding="utf-8") as f:
             f.write(compose_content)
@@ -1836,6 +1903,29 @@ class EnvService:
 
         if not os.path.exists(demo_src):
             return False, f"Directorio demo-mode no encontrado en {demo_src}"
+
+        # A folder chosen for the demo mode is the user's to edit: it only gets the sample files it is missing
+        # (users.json and the pictures the first time), and nothing in it is overwritten
+        demo_dir = target.get("demo_mode_dir")
+        if demo_dir:
+            _prepare_host_dir(demo_dir, "/demo", "/demo")
+            DockerService._run_cmd(
+                f"docker volume create --opt type=none --opt o=bind "
+                f"--opt {shlex.quote('device=' + demo_dir)} {shlex.quote(vol_name)}"
+            )
+            seed = (
+                'cd /from && find . -type d -exec mkdir -p "/to/{}" \\; && '
+                'find . ! -type d -exec sh -c \'for f; do [ -e "/to/$f" ] || cp "$f" "/to/$f"; done\' _ {} + && chmod -R a+rwX /to'
+            )
+            code, out, err = DockerService._run_cmd(
+                f"tar -C {shlex.quote(demo_src)} -cf - . | "
+                f"docker run --rm -i --security-opt label=disable -v {shlex.quote(demo_dir + ':/to')} alpine "
+                f"sh -c {shlex.quote('mkdir -p /from && tar -C /from -xf - && ' + seed)}",
+                timeout=60
+            )
+            if code != 0:
+                return False, f"Error al preparar la carpeta del modo demo '{demo_dir}': {err or out}"
+            return True, "Carpeta del modo demo lista"
 
         # Create Docker volume if not exists
         storage_path = target.get("storage_path")
@@ -2335,9 +2425,11 @@ class EnvService:
         enable_scaler: bool = True,
         scaler_sharedfolder: str = "",
         scaler_jobs_dir: str = "",
+        demo_mode_dir: str = "",
         enable_kafka: bool = False,
         use_cases: Optional[List[str]] = None,
-        enable_ftp: bool = False
+        enable_ftp: bool = False,
+        interactive_allowed_dir: str = DEFAULT_INTERACTIVE_ALLOWED_DIR
     ) -> str:
         """Renders isolated docker-compose.yml for an environment sandbox with explicit named volumes."""
         p_inter = ports.get("interactive", 30701)
@@ -2462,6 +2554,7 @@ class EnvService:
       - scaler
     volumes:
       - sharedfolder_{env_id}:/sharedfolder
+      - jobsdir_{env_id}:/opt/scalerSharedFolder
     env_file:
       - .env
     environment:
@@ -2563,6 +2656,7 @@ class EnvService:
 {scaler_run_env}
       IPS_HOST: localhost
       IPS_PORT: 30354
+      ALLOW_DIRECTORIES: "{interactive_allowed_dir}"
       APPLICATION_URL: "http://localhost:{p_inter}/interactive"
     ports:
       - "{p_inter}:30701"
@@ -2700,7 +2794,7 @@ class EnvService:
     driver_opts:
       type: none
       o: bind
-      device: "{custom_storage_dir}/demomode" """)
+      device: "{demo_mode_dir or f'{custom_storage_dir}/demomode'}" """)
             if enable_scaler:
                 share_target = scaler_sharedfolder if scaler_sharedfolder else f"{custom_storage_dir}/sharedfolder"
                 vol_lines.append(f"""  sharedfolder_{env_id}:
@@ -2729,7 +2823,15 @@ class EnvService:
             if enable_interactive:
                 vol_lines.append(f"""  filestore_{env_id}:
     name: {project_name}_filestore_{env_id}""")
-                if demo_mode:
+                if demo_mode and demo_mode_dir:
+                    vol_lines.append(f"""  demomode_{env_id}:
+    name: {project_name}_demomode_{env_id}
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: "{demo_mode_dir}" """)
+                elif demo_mode:
                     vol_lines.append(f"""  demomode_{env_id}:
     name: {project_name}_demomode_{env_id}""")
             if enable_scaler:

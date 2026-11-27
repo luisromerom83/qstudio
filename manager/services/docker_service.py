@@ -156,9 +156,32 @@ class DockerService:
             return False, f"Acción inválida: {action}"
         cmd = f"docker {action} {shlex.quote(container_name_or_id)}"
         code, out, err = cls._run_cmd(cmd, timeout=30)
-        if code == 0:
-            return True, f"Contenedor {action} completado"
-        return False, err or out
+        if code != 0:
+            return False, err or out
+        if action in ("start", "restart"):
+            # A container that joined this one's network (network_mode "service:x", e.g. interactive-ips on
+            # interactive, ips on scaler) stays on the old network after a restart: Interactive or Scaler can
+            # no longer reach their IPS on localhost. Restarting them puts them on the new one.
+            for dep in cls._network_dependents(container_name_or_id):
+                cls._run_cmd(f"docker restart {shlex.quote(dep)}", timeout=30)
+        return True, f"Contenedor {action} completado"
+
+    @classmethod
+    def _network_dependents(cls, container_name_or_id: str) -> List[str]:
+        """Running containers whose network_mode is this container's network."""
+        code, cid, _ = cls._run_cmd(f"docker inspect -f '{{{{.Id}}}}' {shlex.quote(container_name_or_id)}", timeout=10)
+        if code != 0 or not cid.strip():
+            return []
+        code, out, _ = cls._run_cmd("docker ps -q", timeout=10)
+        ids = out.split() if code == 0 else []
+        if not ids:
+            return []
+        code, out, _ = cls._run_cmd(
+            "docker inspect -f '{{.Name}} {{.HostConfig.NetworkMode}}' " + " ".join(shlex.quote(i) for i in ids), timeout=10)
+        if code != 0:
+            return []
+        target = f"container:{cid.strip()}"
+        return [name.lstrip("/") for name, mode in (l.split(" ", 1) for l in out.splitlines() if " " in l) if mode.strip() == target]
 
     @classmethod
     def container_logs(cls, container_name_or_id: str, tail: int = 150) -> str:
