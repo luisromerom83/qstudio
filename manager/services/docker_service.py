@@ -21,11 +21,29 @@ class DockerService:
                 use_sg = res.returncode != 0
             except Exception:
                 use_sg = True
+            if use_sg and not cls._sg_available():
+                # Inside the Studio container (Docker Desktop, Windows) there is no 'sg' or no docker group:
+                # wrapping would only hide Docker's real error (e.g. the socket isn't mounted) behind
+                # "sg: no such group"
+                return False
             if not use_sg:
                 # Only cache success; a failing daemon may come back later
                 cls._use_sg = False
             return use_sg
         return cls._use_sg
+
+    @staticmethod
+    def _sg_available() -> bool:
+        """'sg docker' only helps where the sg command and a docker group both exist."""
+        import grp
+        import shutil
+        if not shutil.which("sg"):
+            return False
+        try:
+            grp.getgrnam("docker")
+            return True
+        except KeyError:
+            return False
 
     @classmethod
     def _run_cmd(cls, cmd: str, timeout: int = 60, cwd: Optional[str] = None, input_data: Optional[str] = None) -> Tuple[int, str, str]:
