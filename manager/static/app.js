@@ -1030,6 +1030,7 @@ function renderStudioUpdate() {
     body.innerHTML = `<div class="space-y-3">
         <div class="text-sm">
           ${row(t("app.studioUpdate.image"), escapeHtml(u.image || ""))}
+          ${u.build ? row(t("app.studioUpdate.build"), escapeHtml(u.build)) : ""}
           ${row(t("app.studioUpdate.installed"), escapeHtml(shortDigest(u.local_digest)) + (u.created ? ` · ${escapeHtml(new Date(u.created).toLocaleDateString(currentLang))}` : ""))}
           ${row(t("app.studioUpdate.published"), escapeHtml(shortDigest(u.remote_digest)))}
         </div>

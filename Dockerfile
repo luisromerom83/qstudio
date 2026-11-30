@@ -41,6 +41,11 @@ RUN rm -rf ./manager/environments/* \
     && rm -f ./manager/studio.log \
     && rm -f ./manager/.studio.pid
 
+# Commit the image was built from, shown in Settings > General > Studio version
+# (docker build --build-arg STUDIO_BUILD=$(git rev-parse --short HEAD) .)
+ARG STUDIO_BUILD=dev
+ENV STUDIO_BUILD=$STUDIO_BUILD
+
 # Expose Studio Manager port
 EXPOSE 8090
 

@@ -391,6 +391,7 @@ window.I18N_MESSAGES["pt-BR"] = {
   "app.studioUpdate.localBuild": "Esta imagem foi construída neste computador: não há versão publicada para comparar.",
   "app.studioUpdate.checkFailed": "Não foi possível consultar o Docker Hub: {error}",
   "app.studioUpdate.lastFailed": "A última atualização falhou ({date}); a versão anterior foi mantida. Ver detalhes",
+  "app.studioUpdate.build": "Compilação",
   "app.studioUpdate.image": "Imagem",
   "app.studioUpdate.installed": "Instalada",
   "app.studioUpdate.published": "Publicada",

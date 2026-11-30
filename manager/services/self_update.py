@@ -176,6 +176,7 @@ class SelfUpdateService:
         parsed = self._parse_ref(ref)
         local, image = self._local_digests(container)
         info = {"supported": bool(parsed), "image": ref, "container": container["Name"].lstrip("/"),
+                "build": os.environ.get("STUDIO_BUILD", ""),
                 "created": image.get("Created", "") or container.get("Created", ""),
                 "local_digest": sorted(local)[0] if local else ""}
         if not parsed:
