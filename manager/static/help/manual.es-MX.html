@@ -58,11 +58,13 @@
 </tr>
 <tr>
 <td>Actualizar a la última versión</td>
-<td><code>docker compose pull &amp;&amp; docker compose up -d</code></td>
+<td>Desde el Studio: aviso <strong>Actualización disponible</strong> o Ajustes › General › Versión del Studio › <strong>Actualizar</strong>. En terminal: <code>docker compose pull &amp;&amp; docker compose up -d</code></td>
 </tr>
 </tbody>
 </table>
 <p>Detener o actualizar el Studio no borra los ambientes ni sus datos.</p>
+<p><strong>Acceso solo desde este equipo</strong></p>
+<p>La consola no pide contraseña y guarda tus credenciales (Azure, servidor de licencias), por eso solo responde en <a href="http://localhost:8090" target="_blank" rel="noopener noreferrer">http://localhost:8090</a> desde el mismo equipo; desde otra computadora de la red no abre. Los archivos de <strong>Exportar ajustes</strong> contienen esas credenciales en claro: guárdalos en un lugar privado.</p>
 <h2 id="manual-2-recorrido-rapido">2. Recorrido rápido</h2>
 <p>El menú superior tiene las secciones del Studio, el botón <strong>Nueva demo</strong> y el selector de idioma (ES · MX, EN · US, PT · BR).</p>
 <table>
@@ -117,6 +119,7 @@
 <p><strong>Activar y detener</strong></p>
 <ul>
 <li>En el <strong>Catálogo</strong>, cada tarjeta tiene <strong>Activar</strong> o <strong>Detener</strong>. Al activar una demo se detienen las demás. La primera activación tarda varios minutos porque descarga las imágenes.</li>
+<li>Antes de activar, el Studio revisa la memoria y el disco. Si el ambiente necesita más memoria de la disponible (contando la que liberan las demás demos) o no hay espacio para las imágenes que faltan, avisa con los números y deja elegir entre <strong>Cancelar</strong> y <strong>Activar de todos modos</strong>.</li>
 <li>El estado se muestra como <em>Activa</em>, <em>Detenida</em>, <em>Activando</em> o <em>Parcial</em> (algún servicio no está en ejecución).</li>
 <li>En <strong>Servicios y logs</strong> están también <strong>Iniciar todo</strong> y <strong>Detener todo</strong>.</li>
 </ul>
@@ -140,6 +143,13 @@
 <li><strong>Logs</strong>: despliega los últimos registros del contenedor; el botón de refrescar los actualiza.</li>
 </ul>
 <p>Dentro de la red de Docker los servicios se encuentran por su nombre, por ejemplo <code>scaler:30600</code> o <code>&lt;ambiente&gt;-kafka:9092</code>, sin importar el nombre del ambiente. Desde fuera se usa la IP del host.</p>
+<p><strong>Guion de la demo</strong></p>
+<p>El botón <strong>Guion</strong> abre un panel a la derecha con los pasos de la presentación de ese ambiente. Cada paso se marca al cumplirlo y puede tener un botón <strong>ABRIR</strong> que lleva a uno de sus casos de uso o a otra dirección web. Abajo quedan los usuarios de prueba, con botón para copiar usuario y contraseña. El lápiz edita el guion (se guarda con el ambiente) y la flecha circular desmarca todo para la siguiente presentación; las marcas se guardan solo en tu navegador.</p>
+<p><strong>Presentar y exportar</strong></p>
+<ul>
+<li><strong>Presentar</strong> muestra solo el diagrama, a pantalla completa, con las flechas en movimiento y sin botones de contenedores. El guion se puede tener abierto encima. <strong>Esc</strong> o <strong>Salir de la presentación</strong> regresa.</li>
+<li><strong>Exportar</strong> descarga el diagrama tal como se ve, sin los controles, en <strong>PNG</strong> (presentaciones), <strong>SVG</strong> (para editar o escalar) o <strong>PDF</strong> (propuestas). Si el diseño es más ancho que la pantalla, se exporta completo.</li>
+</ul>
 <p>Si aparece <em>Inicializando esquemas de base de datos (Prepare)</em>, los contenedores one-shot están preparando las bases de datos; espera a que terminen. Si fallan, revisa sus logs.</p>
 <h2 id="manual-5-disenar-arquitectura">5. Diseñar arquitectura</h2>
 <p>El lienzo de Servicios y logs se puede acomodar libremente para contar la arquitectura del cliente; el diseño se guarda por ambiente y solo cambia cuando tú lo editas. Está disponible en pantallas de escritorio.</p>
@@ -197,7 +207,7 @@
 </tr>
 <tr>
 <td>Crear una flecha</td>
-<td>Arrastra el punto azul de un elemento hasta otro.</td>
+<td>Pasa el mouse sobre un elemento o grupo: aparecen puntos azules en sus cuatro lados. Arrastra uno hasta otro elemento o grupo; la flecha sale de ese lado y llega al lado más cercano a donde la sueltes (o al punto donde la sueltes).</td>
 </tr>
 <tr>
 <td>Editar una flecha</td>
@@ -293,7 +303,7 @@
 </tbody>
 </table>
 <h2 id="manual-8-ajustes">8. Ajustes</h2>
-<p>Ajustes está organizado en cuatro pestañas; el Studio recuerda la última que abriste.</p>
+<p>Ajustes está organizado en cinco pestañas (General, Casos de uso, Firebase, IA y Respaldo); el Studio recuerda la última que abriste.</p>
 <table>
 <thead>
 <tr>
@@ -304,39 +314,44 @@
 </thead>
 <tbody>
 <tr>
-<td>Inspire</td>
+<td>General</td>
 <td>Credenciales de Azure Container Registry &amp; Licencia</td>
 <td>Registro, usuario y token de Azure, y el servidor de licencias (<code>CX_LIC_SERVER</code>). <strong>Probar conexión ACR</strong> valida las credenciales. Deja el token en blanco para conservar el actual.</td>
 </tr>
 <tr>
-<td>Inspire</td>
-<td>Versión de Inspire</td>
-<td>Actualizar un ambiente a otra versión (ver sección 9).</td>
-</tr>
-<tr>
-<td>Inspire</td>
+<td>General</td>
 <td>Dirección del host</td>
 <td>IP o nombre con que otros equipos llegan a este (ICM, FTP). Se detecta sola en Linux; en Docker Desktop hay que escribirla.</td>
 </tr>
 <tr>
-<td>Quadient Cloud</td>
+<td>General</td>
+<td>Versión del Studio</td>
+<td>Compara la imagen del Studio con la publicada en Docker Hub (cada 30 min y con el botón de buscar). <strong>Actualizar</strong> descarga la nueva y recrea el contenedor con los mismos volúmenes, puertos y red; si falla, vuelve a la versión anterior y muestra el detalle. Los ambientes de Flex siguen corriendo.</td>
+</tr>
+<tr>
+<td>Casos de uso</td>
 <td>Quadient Cloud para Digital Advantage Inbox</td>
 <td>URL de Quadient Cloud, Application ID y Authentication Client ID de la aplicación de Digital Services. La aplicación necesita un almacén de usuarios con Inspire Authentication y autorregistro.</td>
 </tr>
 <tr>
-<td>Quadient Cloud</td>
+<td>Casos de uso</td>
 <td>Banca en línea</td>
-<td>Metadato y valor que identifican los estados de cuenta (por defecto <code>DocType</code> = <code>accstt</code>; distingue mayúsculas). Vacío muestra todos los documentos. Depende del apartado anterior.</td>
+<td>Metadato y valor que identifican los estados de cuenta (por defecto <code>DocType</code> = <code>accstt</code>; distingue mayúsculas). Vacío muestra todos los documentos. Depende del apartado anterior. Incluye <strong>Generar estados de cuenta</strong> (ver abajo).</td>
 </tr>
 <tr>
-<td>Quadient Cloud</td>
+<td>Casos de uso</td>
 <td>Demos personalizadas</td>
-<td>Nombre, descripción, Application ID, Client ID y Document ID de cada demo con acceso anónimo. La aplicación debe tener el proveedor <em>Anonymous Access</em>.</td>
+<td>Nombre, descripción, Application ID, Client ID y Document ID de cada demo con acceso anónimo. Los documentos deben venir de una aplicación de Digital Services con <em>Identity Provider = Anonymous Access</em>.</td>
 </tr>
 <tr>
 <td>Firebase</td>
 <td>Firebase para Push Notifications Inbox</td>
 <td>Configuración web (<code>firebaseConfig</code>), VAPID key y cuenta de servicio (<code>serviceAccountKey.json</code>). El proyecto necesita Authentication (Email/Password), Firestore y Cloud Messaging.</td>
+</tr>
+<tr>
+<td>IA</td>
+<td>Asistente de documentos con IA</td>
+<td>Dónde construye el asistente (<strong>Flex MCP</strong>: Inspire Designer; <strong>Evolve MCP</strong>: Quadient Cloud · Content Author), token y modelo de Claude, y la URL del servidor MCP correspondiente.</td>
 </tr>
 <tr>
 <td>Respaldo</td>
@@ -345,7 +360,15 @@
 </tr>
 </tbody>
 </table>
-<p>Al guardar Quadient Cloud, Banca en línea, una demo o Firebase, los ambientes en ejecución reinician el caso de uso afectado con la nueva configuración (tarda unos segundos).</p>
+<p>Al guardar Quadient Cloud, Banca en línea, una demo o Firebase, los ambientes en ejecución toman la nueva configuración al momento, sin reiniciar.</p>
+<p><strong>Generar estados de cuenta (Ajustes › Casos de uso › Banca en línea)</strong></p>
+<p>Descarga un JSON con los estados de cuenta mensuales de los usuarios elegidos, con las mismas cuentas, saldos y movimientos que ven en el portal de Banca en línea, para usarlo como entrada del proceso que genera los documentos.</p>
+<ol>
+<li>Activa un ambiente con <strong>Banca en línea</strong>.</li>
+<li>Pulsa <strong>Generar estados de cuenta</strong>. La lista muestra a quienes ya iniciaron sesión o se registraron en Banca en línea o Digital Advantage Inbox; también puedes agregar a alguien con su ID de usuario de Quadient Cloud.</li>
+<li>Elige los usuarios y cuántos meses cerrados (1, 3, 6 o 12) y pulsa <strong>Descargar JSON</strong>.</li>
+</ol>
+<p>Cada estado de cuenta trae <code>userId</code> (el sujeto del documento, para que llegue a la bandeja de ese usuario), el metadato configurado (por ejemplo <code>DocType</code> = <code>accstt</code>), la cuenta, el periodo, saldo inicial y final, totales y los movimientos con su saldo. El saldo final del mes más reciente es el saldo que el usuario ve en el portal.</p>
 <h2 id="manual-9-respaldos-cambio-de-equipo-y-actualizacion-de-version">9. Respaldos, cambio de equipo y actualización de versión</h2>
 <p>El Studio respalda sus ajustes; el contenido de Inspire se respalda exportando desde ICM.</p>
 <p><strong>Respaldo de ajustes (Ajustes › Respaldo)</strong></p>
@@ -362,11 +385,11 @@
 <li>Crea los ambientes con los mismos casos de uso y actívalos.</li>
 <li>Importa el contenido en ICM y, después, la configuración de Scaler y las variables de ICM.</li>
 </ol>
-<p><strong>Actualizar la versión de Inspire (Ajustes › Inspire › Versión de Inspire)</strong></p>
+<p><strong>Actualizar la versión de Inspire (Servicios y logs)</strong></p>
 <ol>
 <li>Respalda el contenido exportándolo desde ICM.</li>
-<li>Pulsa <strong>Consultar versiones</strong>; se listan las versiones completas disponibles en Azure.</li>
-<li>En el ambiente, elige la <strong>Nueva versión</strong> y pulsa <strong>Actualizar</strong>; confirma.</li>
+<li>En <strong>Servicios y logs</strong>, selecciona el ambiente; arriba de sus servicios aparece su versión actual y las versiones completas disponibles en Azure (el botón ↻ las vuelve a consultar).</li>
+<li>Elige la nueva versión y pulsa <strong>Actualizar</strong>; confirma.</li>
 <li>El Studio descarga las imágenes (varios GB). Si el ambiente está en ejecución, lo reinicia con la nueva versión; si está detenido, la usará la próxima vez que lo actives.</li>
 </ol>
 <p>Al arrancar, Inspire migra sus bases de datos: no se puede regresar a la versión anterior con los mismos datos.</p>
@@ -398,7 +421,7 @@
 </tr>
 <tr>
 <td>La tarjeta de ICM o FTP no muestra la IP del host</td>
-<td>En Docker Desktop no se detecta: escríbela en Ajustes › Inspire › Dirección del host.</td>
+<td>En Docker Desktop no se detecta: escríbela en Ajustes › General › Dirección del host.</td>
 </tr>
 <tr>
 <td>Digital Advantage Inbox o Banca en línea no inician sesión</td>

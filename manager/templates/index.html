@@ -79,7 +79,7 @@
   <!-- Top Navigation Bar                                                        -->
   <!-- ========================================================================= -->
   <header class="border-b border-slate-800 bg-slate-900/95 backdrop-blur sticky top-0 z-30">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-8">
       <div class="h-14 flex items-center justify-between gap-4">
 
         <!-- Brand & Title -->
@@ -122,6 +122,11 @@
         </nav>
 
         <div class="shrink-0 flex items-center gap-2">
+          <!-- A newer Studio image is published: opens the update card in Settings > General -->
+          <button type="button" id="studio-update-pill" onclick="openStudioUpdate()" class="hidden shrink-0 items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 transition whitespace-nowrap">
+            <i data-lucide="arrow-up-circle" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline" data-i18n="html.studioUpdate.pill">Actualización disponible</span>
+          </button>
           <!-- Interface language -->
           <select data-lang-select onchange="setLang(this.value)" aria-label="Idioma de la interfaz" data-i18n-attr="aria-label:html.header.language;title:html.header.language" title="Idioma de la interfaz"
             class="bg-slate-900 border border-slate-700 hover:border-slate-600 text-xs text-slate-200 rounded-md pl-2 pr-7 py-1.5 focus:outline-none focus:border-brand-500 cursor-pointer">
@@ -169,7 +174,7 @@
   <!-- ========================================================================= -->
   <!-- Main Content Area                                                         -->
   <!-- ========================================================================= -->
-  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+  <main class="flex-1 max-w-[1920px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
 
     <!-- Global Notification Banner -->
     <div id="alert-banner" role="status" aria-live="polite" class="hidden p-4 rounded-xl border flex items-center justify-between text-sm transition-all duration-300">
@@ -203,7 +208,7 @@
       </div>
 
       <!-- Environments Grid -->
-      <div id="environments-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      <div id="environments-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-6">
         <!-- Rendered dynamically via JS -->
       </div>
     </section>
@@ -223,10 +228,13 @@
           <button type="button" onclick="editSelectedEnvironment()" class="whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600/20 text-amber-300 border border-amber-500/30 hover:bg-amber-600/30 flex items-center gap-1.5 transition" title="Configurar Stacks y Servicios Opcionales" data-i18n-attr="title:html.services.configure.title">
             <i data-lucide="settings-2" class="w-3.5 h-3.5"></i> <span data-i18n="html.services.configure">Configurar servicios</span>
           </button>
-          <button type="button" onclick="startSelectedEnvironment()" class="whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-600/30 flex items-center gap-1.5 transition">
+          <button type="button" id="svc-start" onclick="startSelectedEnvironment()" class="disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-600/30 flex items-center gap-1.5 transition">
             <i data-lucide="play" class="w-3.5 h-3.5"></i> <span data-i18n="html.services.startAll">Iniciar todo</span>
           </button>
-          <button type="button" onclick="stopSelectedEnvironment()" class="whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600/20 text-rose-400 border border-rose-500/30 hover:bg-rose-600/30 flex items-center gap-1.5 transition">
+          <button type="button" id="svc-restart" onclick="restartSelectedEnvironment()" class="disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600/20 text-sky-300 border border-sky-500/30 hover:bg-sky-600/30 flex items-center gap-1.5 transition" title="Detener y volver a iniciar el ambiente" data-i18n-attr="title:html.services.restartAll.title">
+            <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i> <span data-i18n="html.services.restartAll">Reiniciar todo</span>
+          </button>
+          <button type="button" id="svc-stop" onclick="stopSelectedEnvironment()" class="disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600/20 text-rose-400 border border-rose-500/30 hover:bg-rose-600/30 flex items-center gap-1.5 transition">
             <i data-lucide="square" class="w-3.5 h-3.5"></i> <span data-i18n="html.services.stopAll">Detener todo</span>
           </button>
           <button type="button" onclick="deleteSelectedEnvironment()" class="whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-rose-900/40 text-slate-300 hover:text-rose-300 border border-slate-700 hover:border-rose-500/40 flex items-center gap-1.5 transition" title="Eliminar ambiente seleccionado" data-i18n-attr="title:html.services.delete.title">
@@ -234,6 +242,12 @@
           </button>
         </div>
       </div>
+
+      <!-- Start / restart / stop of the selected environment in progress (filled by renderServicesBusy) -->
+      <div id="services-busy" class="hidden" role="status" aria-live="polite"></div>
+
+      <!-- Inspire version of the selected environment (filled by renderVersionEnvs) -->
+      <div id="services-version" class="hidden"></div>
 
       <!-- Services Architecture Diagram & Containers -->
       <div id="services-grid" class="w-full">
@@ -244,7 +258,7 @@
     <!-- --------------------------------------------------------------------- -->
     <!-- VIEW 3: Versiones de Azure (ACR Explorer)                            -->
     <!-- --------------------------------------------------------------------- -->
-    <section id="view-acr" class="space-y-6 hidden">
+    <section id="view-acr" class="space-y-6 hidden max-w-7xl mx-auto w-full">
       <div class="bg-slate-900/50 p-6 rounded-2xl border border-slate-800 space-y-4">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -285,7 +299,7 @@
     <!-- --------------------------------------------------------------------- -->
     <!-- VIEW 4: Almacenamiento                                               -->
     <!-- --------------------------------------------------------------------- -->
-    <section id="view-storage" class="space-y-6 hidden">
+    <section id="view-storage" class="space-y-6 hidden max-w-7xl mx-auto w-full">
       <div class="grid grid-cols-1 gap-6">
         <!-- Volumes Overview -->
         <div class="bg-slate-900/50 p-6 rounded-2xl border border-slate-800 space-y-4">
@@ -304,17 +318,20 @@
     <!-- --------------------------------------------------------------------- -->
     <!-- VIEW 5: Ajustes y Administración                                      -->
     <!-- --------------------------------------------------------------------- -->
-    <section id="view-settings" class="space-y-6 hidden">
+    <section id="view-settings" class="space-y-6 hidden max-w-7xl mx-auto w-full">
       <div class="settings-layout">
         <nav role="tablist" aria-orientation="vertical" aria-label="Ajustes" data-i18n-attr="aria-label:html.settingsTabs.aria" class="settings-tabs" onkeydown="handleSettingsTabKey(event)">
           <button type="button" role="tab" id="settings-tab-inspire" aria-controls="settings-panel-inspire" data-settings-tab="inspire" aria-selected="true" tabindex="0" onclick="switchSettingsTab('inspire')" class="settings-tab">
-            <i data-lucide="server" class="w-4 h-4"></i><span data-i18n="html.settingsTabs.inspire">Inspire</span>
+            <i data-lucide="server" class="w-4 h-4"></i><span data-i18n="html.settingsTabs.inspire">General</span>
           </button>
           <button type="button" role="tab" id="settings-tab-cloud" aria-controls="settings-panel-cloud" data-settings-tab="cloud" aria-selected="false" tabindex="-1" onclick="switchSettingsTab('cloud')" class="settings-tab">
-            <i data-lucide="cloud" class="w-4 h-4"></i><span data-i18n="html.settingsTabs.cloud">Quadient Cloud</span>
+            <i data-lucide="cloud" class="w-4 h-4"></i><span data-i18n="html.settingsTabs.cloud">Casos de uso</span>
           </button>
           <button type="button" role="tab" id="settings-tab-firebase" aria-controls="settings-panel-firebase" data-settings-tab="firebase" aria-selected="false" tabindex="-1" onclick="switchSettingsTab('firebase')" class="settings-tab">
             <i data-lucide="bell" class="w-4 h-4"></i><span data-i18n="html.settingsTabs.firebase">Firebase</span>
+          </button>
+          <button type="button" role="tab" id="settings-tab-ai" aria-controls="settings-panel-ai" data-settings-tab="ai" aria-selected="false" tabindex="-1" onclick="switchSettingsTab('ai')" class="settings-tab">
+            <i data-lucide="sparkles" class="w-4 h-4"></i><span data-i18n="html.settingsTabs.ai">IA</span>
           </button>
           <button type="button" role="tab" id="settings-tab-backup" aria-controls="settings-panel-backup" data-settings-tab="backup" aria-selected="false" tabindex="-1" onclick="switchSettingsTab('backup')" class="settings-tab">
             <i data-lucide="folder-sync" class="w-4 h-4"></i><span data-i18n="html.settingsTabs.backup">Respaldo</span>
@@ -364,28 +381,6 @@
           </div>
         </form>
       </div>
-      <div class="max-w-2xl mx-auto bg-slate-900/50 p-6 sm:p-8 rounded-2xl border border-slate-800 space-y-5">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 class="text-lg font-bold text-white flex items-center gap-2">
-              <i data-lucide="arrow-up-circle" class="w-5 h-5 text-sky-400"></i>
-              <span data-i18n="html.versions.title">Versión de Inspire</span>
-            </h2>
-            <p class="text-xs text-slate-400 mt-1" data-i18n="html.versions.subtitle">Actualiza un ambiente a otra versión publicada en Azure Container Registry.</p>
-          </div>
-          <button type="button" onclick="loadInspireVersions(true)" class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-700 text-slate-200 hover:border-brand-500 hover:text-white transition">
-            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> <span data-i18n="html.versions.refresh">Consultar versiones</span>
-          </button>
-        </div>
-
-        <div class="flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-[11px] leading-snug text-amber-200">
-          <i data-lucide="triangle-alert" class="w-4 h-4 flex-shrink-0 mt-0.5"></i>
-          <span data-i18n-html="html.versions.warning">Se descargan las imágenes de la nueva versión (varios GB) y, si el ambiente está en ejecución, se reinicia con ellas. Al arrancar, Inspire migra sus bases de datos: <strong>no se puede regresar a la versión anterior con los mismos datos</strong>. Respalda antes el contenido exportándolo desde ICM.</span>
-        </div>
-
-        <div id="versions-status" class="text-xs text-slate-400"></div>
-        <div id="versions-envs" class="rounded-lg border border-slate-700 divide-y divide-slate-800 bg-slate-950 overflow-hidden"></div>
-      </div>
       <div class="max-w-2xl mx-auto bg-slate-900/50 p-6 sm:p-8 rounded-2xl border border-slate-800 space-y-4">
         <div>
           <h2 class="text-lg font-bold text-white flex items-center gap-2">
@@ -404,6 +399,21 @@
             <span data-i18n="html.host.save">Guardar</span>
           </button>
         </form>
+      </div>
+      <div id="studio-update-card" class="max-w-2xl mx-auto bg-slate-900/50 p-6 sm:p-8 rounded-2xl border border-slate-800 space-y-4">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-bold text-white flex items-center gap-2">
+              <i data-lucide="refresh-ccw" class="w-5 h-5 text-emerald-400"></i>
+              <span data-i18n="html.studioUpdate.title">Versión del Studio</span>
+            </h2>
+            <p class="text-xs text-slate-400 mt-1" data-i18n="html.studioUpdate.subtitle">Compara la imagen del Studio con la publicada en Docker Hub. Al actualizar se recrea su contenedor con los mismos volúmenes y puertos; tus ajustes y ambientes se conservan.</p>
+          </div>
+          <button type="button" onclick="loadStudioUpdate(true)" data-i18n-attr="title:html.studioUpdate.check;aria-label:html.studioUpdate.check" title="Buscar actualización" aria-label="Buscar actualización" class="shrink-0 p-2 rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800">
+            <i data-lucide="rotate-cw" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div id="studio-update-body" class="text-sm text-slate-300"></div>
       </div>
         </div>
 
@@ -475,6 +485,16 @@
             </button>
           </div>
         </form>
+        <div class="pt-5 border-t border-slate-800 space-y-3">
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            <i data-lucide="file-json" class="w-4 h-4 text-brand-400"></i>
+            <span data-i18n="html.statements.title">Datos de ejemplo para estados de cuenta</span>
+          </h3>
+          <p class="text-xs text-slate-400" data-i18n="html.statements.subtitle">Genera un JSON con los estados de cuenta mensuales de los usuarios de Quadient Cloud, con las mismas cuentas, saldos y movimientos que ven en el portal de Banca en línea, y su ID de usuario para que cada documento llegue a su bandeja. Se usa como entrada del proceso que genera los estados de cuenta.</p>
+          <button type="button" onclick="openStatementsDialog()" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold rounded-lg text-slate-100 inline-flex items-center gap-2">
+            <i data-lucide="sparkles" class="w-4 h-4"></i><span data-i18n="html.statements.open">Generar estados de cuenta</span>
+          </button>
+        </div>
       </div>
       <div class="max-w-2xl mx-auto bg-slate-900/50 p-6 sm:p-8 rounded-2xl border border-slate-800 space-y-6">
         <div>
@@ -483,6 +503,11 @@
             <span data-i18n="html.demos.title">Demos personalizadas</span>
           </h2>
           <p class="text-xs text-slate-400 mt-1" data-i18n="html.demos.subtitle">Cada demo abre un documento de una aplicación de Quadient Cloud con acceso anónimo, sin login. Aparece como un caso de uso más al crear o editar un ambiente.</p>
+        </div>
+
+        <div class="flex items-start gap-2.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3.5 py-2.5 text-[11px] leading-snug text-sky-200">
+          <i data-lucide="info" class="w-4 h-4 flex-shrink-0 mt-0.5"></i>
+          <span data-i18n-html="html.demos.anonymousNote">Los documentos definidos aquí deben venir de una aplicación de Digital Services con <strong>Identity Provider = Anonymous Access</strong>.</span>
         </div>
 
         <div>
@@ -571,6 +596,146 @@
       </div>
         </div>
 
+        <div role="tabpanel" id="settings-panel-ai" aria-labelledby="settings-tab-ai" data-settings-panel="ai" class="space-y-6 hidden">
+      <div class="max-w-2xl mx-auto bg-slate-900/50 p-6 sm:p-8 rounded-2xl border border-slate-800 space-y-6">
+        <div>
+          <h2 class="text-lg font-bold text-white flex items-center gap-2">
+            <i data-lucide="sparkles" class="w-5 h-5 text-violet-400"></i>
+            <span data-i18n="html.ai.title">Asistente de documentos con IA</span>
+          </h2>
+          <p class="text-xs text-slate-400 mt-1" data-i18n="html.ai.subtitle">Claude construye en Inspire Designer la comunicación que describe el usuario, a través del servidor MCP de Designer, y la guarda en ICM.</p>
+        </div>
+
+        <form id="ai-form" onsubmit="handleSaveAi(event)" class="space-y-6">
+          <div id="ai-status" class="text-xs text-slate-400"></div>
+
+          <fieldset class="space-y-3">
+            <legend class="text-sm font-semibold text-white flex items-center gap-2 mb-2"><i data-lucide="split" class="w-4 h-4 text-violet-400"></i><span data-i18n="html.ai.modeTitle">¿Dónde construye el asistente?</span></legend>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label class="flex items-start gap-2.5 rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-3 cursor-pointer has-[:checked]:border-brand-500">
+                <input type="radio" name="ai-mode" value="designer" class="mt-0.5 accent-violet-500" onchange="renderAiMode()">
+                <span><span class="block text-xs font-semibold text-white">Flex MCP</span>
+                  <span class="block text-[10px] text-slate-400" data-i18n="html.ai.modeDesigner">Un WFD en Designer, guardado en ICM y producido con Scaler. Los datos del formulario son libres.</span></span>
+              </label>
+              <label class="flex items-start gap-2.5 rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-3 cursor-pointer has-[:checked]:border-brand-500">
+                <input type="radio" name="ai-mode" value="cloud" class="mt-0.5 accent-violet-500" onchange="renderAiMode()">
+                <span><span class="block text-xs font-semibold text-white">Evolve MCP</span>
+                  <span class="block text-[10px] text-slate-400" data-i18n="html.ai.modeCloud">Un template de Content Author sobre el base template de una vertical. Los campos nuevos usan los comodines de su data definition.</span></span>
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset id="ai-cloud-fields" data-ai-mode="cloud" class="space-y-3 pt-5 border-t border-slate-800">
+            <legend class="text-sm font-semibold text-white flex items-center gap-2 mb-2"><i data-lucide="cloud" class="w-4 h-4 text-violet-400"></i>Evolve MCP</legend>
+            <div>
+              <label for="setting-ai-cloud-url" class="block text-xs font-semibold text-slate-300 uppercase mb-1" data-i18n="html.ai.cloudUrl">URL del tenant</label>
+              <input type="url" id="setting-ai-cloud-url" oninput="renderAiMode()" maxlength="200" spellcheck="false" placeholder="https://empresa.quadientcloud.com" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-xs font-mono text-white focus:outline-none focus:border-brand-500">
+            </div>
+            <div class="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/60 px-3.5 py-2.5">
+              <span id="ai-cloud-account" class="text-[11px] text-slate-400"></span>
+              <span class="flex gap-2">
+                <button type="button" id="ai-cloud-connect" onclick="connectCloud()" class="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold rounded-lg bg-violet-600 hover:bg-violet-500 text-white">
+                  <i data-lucide="log-in" class="w-3.5 h-3.5"></i><span data-i18n="html.ai.cloudConnect">Conectar</span>
+                </button>
+                <button type="button" id="ai-cloud-disconnect" onclick="disconnectCloud()" class="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold rounded-lg border border-slate-700 text-slate-300 hover:text-white hover:border-slate-500">
+                  <i data-lucide="log-out" class="w-3.5 h-3.5"></i><span data-i18n="html.ai.cloudDisconnect">Desconectar</span>
+                </button>
+              </span>
+            </div>
+            <span class="block text-[10px] text-slate-500" data-i18n="html.ai.cloudHint">Conectar abre el inicio de sesión de Quadient Cloud en una ventana; el Studio guarda la sesión y la renueva solo. El asistente trabaja con los permisos de esa cuenta. Antes de conectar, inicia sesión en Quadient Cloud en este navegador: si el login se pide a mitad del flujo, Quadient Cloud pierde los datos de la conexión.</span>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label for="setting-ai-cloud-bt-folder" class="block text-xs font-semibold text-slate-300 uppercase mb-1" data-i18n="html.ai.cloudBtFolder">Carpeta de base templates</label>
+                <input type="text" id="setting-ai-cloud-bt-folder" maxlength="300" spellcheck="false" placeholder="LATAM/Demo/AI" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-xs font-mono text-white focus:outline-none focus:border-brand-500">
+              </div>
+              <div>
+                <label for="setting-ai-cloud-folder" class="block text-xs font-semibold text-slate-300 uppercase mb-1" data-i18n="html.ai.cloudFolder">Carpeta de templates</label>
+                <input type="text" id="setting-ai-cloud-folder" maxlength="300" spellcheck="false" placeholder="LATAM/Demo/AI" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-xs font-mono text-white focus:outline-none focus:border-brand-500">
+              </div>
+            </div>
+            <span class="block text-[10px] text-slate-500" data-i18n="html.ai.cloudFoldersHint">Cada base template de la carpeta es una vertical (General, Banking…) con su data definition de demo y su área principal «Letter Content». Los templates que crea el asistente quedan como borradores en modo IA en la carpeta de templates.</span>
+          </fieldset>
+
+          <fieldset class="space-y-3">
+            <legend class="text-sm font-semibold text-white flex items-center gap-2 mb-2"><i data-lucide="sparkles" class="w-4 h-4 text-violet-400"></i>Claude</legend>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label for="setting-ai-claude-token" class="block text-xs font-semibold text-slate-300 uppercase mb-1" data-i18n="html.ai.claudeToken">Token de Claude Code</label>
+                <input type="password" id="setting-ai-claude-token" autocomplete="off" spellcheck="false" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-xs font-mono text-white focus:outline-none focus:border-brand-500">
+              </div>
+              <div>
+                <label for="setting-ai-claude-model" class="block text-xs font-semibold text-slate-300 uppercase mb-1" data-i18n="html.ai.claudeModel">Modelo</label>
+                <input type="text" id="setting-ai-claude-model" list="ai-claude-models" maxlength="100" spellcheck="false" placeholder="sonnet" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-xs font-mono text-white focus:outline-none focus:border-brand-500">
+                <datalist id="ai-claude-models"><option value="sonnet"></option><option value="opus"></option><option value="haiku"></option></datalist>
+              </div>
+            </div>
+            <span class="block text-[10px] text-slate-500" data-i18n-html="html.ai.claudeHint">En una terminal con Claude Code, ejecuta <code>claude setup-token</code> e inicia sesión con una cuenta de Claude (Pro, Max, Team o Enterprise); pega aquí el token que muestra. Cada documento usa el límite de uso de esa cuenta.</span>
+          </fieldset>
+
+          <fieldset class="space-y-3 pt-5 border-t border-slate-800">
+            <legend class="text-sm font-semibold text-white flex items-center gap-2 mb-2"><i data-lucide="bot" class="w-4 h-4 text-violet-400"></i>Google Gemini <span class="text-[10px] font-normal text-slate-500" data-i18n="html.ai.geminiLater">(formulario y PDF, próximamente)</span></legend>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label for="setting-ai-gemini-key" class="block text-xs font-semibold text-slate-300 uppercase mb-1">API key</label>
+                <input type="password" id="setting-ai-gemini-key" autocomplete="off" spellcheck="false" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-xs font-mono text-white focus:outline-none focus:border-brand-500">
+              </div>
+              <div>
+                <label for="setting-ai-gemini-model" class="block text-xs font-semibold text-slate-300 uppercase mb-1" data-i18n="html.ai.geminiModel">Modelo</label>
+                <input type="text" id="setting-ai-gemini-model" list="ai-gemini-models" maxlength="100" spellcheck="false" placeholder="gemini-2.5-flash" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-xs font-mono text-white focus:outline-none focus:border-brand-500">
+                <datalist id="ai-gemini-models"></datalist>
+              </div>
+            </div>
+            <div class="flex items-start justify-between gap-3">
+              <span class="text-[10px] text-slate-500" data-i18n-html="html.ai.geminiHint">Crea la API key en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-brand-400 hover:underline">Google AI Studio</a>. Prueba la conexión para ver los modelos disponibles.</span>
+              <button type="button" onclick="testGeminiConnection()" class="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold rounded-lg border border-slate-700 text-slate-300 hover:text-white hover:border-slate-500">
+                <i data-lucide="plug-zap" class="w-3.5 h-3.5"></i><span data-i18n="html.ai.test">Probar conexión</span>
+              </button>
+            </div>
+          </fieldset>
+
+          <fieldset data-ai-mode="designer" class="space-y-3 pt-5 border-t border-slate-800">
+            <legend class="text-sm font-semibold text-white flex items-center gap-2 mb-2"><i data-lucide="pen-tool" class="w-4 h-4 text-violet-400"></i><span data-i18n="html.ai.mcpTitle">Flex MCP</span></legend>
+            <div>
+              <label for="setting-ai-mcp-url" class="block text-xs font-semibold text-slate-300 uppercase mb-1">URL</label>
+              <input type="url" id="setting-ai-mcp-url" maxlength="300" spellcheck="false" placeholder="http://host.docker.internal:8080/mcp" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-xs font-mono text-white focus:outline-none focus:border-brand-500">
+              <span class="text-[10px] text-slate-500" data-i18n-html="html.ai.mcpHint">En Designer: Options &gt; habilita el servidor MCP y <em>Allow connections from the network</em>. Si Designer corre en este equipo (o en una VM que publica su puerto aquí) usa <code>host.docker.internal</code>; si corre en otra máquina, su IP.</span>
+            </div>
+            <div>
+              <label for="setting-ai-mcp-token" class="block text-xs font-semibold text-slate-300 uppercase mb-1" data-i18n="html.ai.mcpToken">Token del servidor MCP (opcional)</label>
+              <input type="password" id="setting-ai-mcp-token" autocomplete="off" spellcheck="false" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-xs font-mono text-white focus:outline-none focus:border-brand-500">
+            </div>
+            <div class="flex items-start justify-between gap-3">
+              <span id="ai-mcp-result" class="text-[10px] text-slate-500"></span>
+              <button type="button" onclick="testMcpConnection()" class="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold rounded-lg border border-slate-700 text-slate-300 hover:text-white hover:border-slate-500">
+                <i data-lucide="plug-zap" class="w-3.5 h-3.5"></i><span data-i18n="html.ai.test">Probar conexión</span>
+              </button>
+            </div>
+            <div>
+              <label for="setting-ai-designer-dir" class="block text-xs font-semibold text-slate-300 uppercase mb-1" data-i18n="html.ai.designerDir">Carpeta compartida vista desde Designer</label>
+              <input type="text" id="setting-ai-designer-dir" maxlength="300" spellcheck="false" placeholder="\\host.lan\Data\QuadientDemos\shared-folder" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-xs font-mono text-white focus:outline-none focus:border-brand-500">
+              <span class="text-[10px] text-slate-500" data-i18n-html="html.ai.designerDirHint">El asistente deja los datos de muestra en la carpeta compartida de Scaler del ambiente, y Designer los lee para renderizar la primera página. Indica cómo ve Designer esa carpeta si corre en una VM (WinApps: <code>\\host.lan\Data\...</code>, otra VM: su carpeta compartida). Vacío: Designer está en este equipo y usa la misma ruta.</span>
+            </div>
+          </fieldset>
+
+          <fieldset data-ai-mode="designer" class="space-y-3 pt-5 border-t border-slate-800">
+            <legend class="text-sm font-semibold text-white flex items-center gap-2 mb-2"><i data-lucide="folder-tree" class="w-4 h-4 text-violet-400"></i>Inspire Content Manager</legend>
+            <div>
+              <label for="setting-ai-icm-folder" class="block text-xs font-semibold text-slate-300 uppercase mb-1" data-i18n="html.ai.icmFolder">Carpeta para los WFD generados</label>
+              <input type="text" id="setting-ai-icm-folder" maxlength="300" spellcheck="false" placeholder="icm://ai/" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-xs font-mono text-white focus:outline-none focus:border-brand-500">
+              <span class="text-[10px] text-slate-500" data-i18n="html.ai.icmHint">Designer guarda aquí cada WFD que construye; Scaler lo toma de la misma ruta.</span>
+            </div>
+          </fieldset>
+
+          <span class="block text-[10px] text-slate-500" data-i18n="html.ai.keepHint">Las claves guardadas no se muestran: deja su campo en blanco para conservarlas.</span>
+          <div class="pt-4 flex items-center justify-end border-t border-slate-800">
+            <button type="submit" class="px-5 py-2 bg-brand-600 hover:bg-brand-500 text-xs font-semibold rounded-lg text-white shadow-lg">
+              <span data-i18n="html.ai.save">Guardar</span>
+            </button>
+          </div>
+        </form>
+      </div>
+        </div>
+
         <div role="tabpanel" id="settings-panel-backup" aria-labelledby="settings-tab-backup" data-settings-panel="backup" class="space-y-6 hidden">
       <div class="max-w-2xl mx-auto bg-slate-900/50 p-6 sm:p-8 rounded-2xl border border-slate-800 space-y-5">
         <div>
@@ -578,11 +743,11 @@
             <i data-lucide="folder-sync" class="w-5 h-5 text-sky-400"></i>
             <span data-i18n="html.settingsBackup.title">Respaldo de ajustes</span>
           </h2>
-          <p class="text-xs text-slate-400 mt-1" data-i18n="html.settingsBackup.subtitle">Exporta todos los ajustes a un archivo para restaurarlos en otro equipo: credenciales de Azure, Firebase, Quadient Cloud, Banca en línea y demos personalizadas.</p>
+          <p class="text-xs text-slate-400 mt-1" data-i18n="html.settingsBackup.subtitle">Exporta todos los ajustes a un archivo para restaurarlos en otro equipo: credenciales de Azure, Firebase, Quadient Cloud, Banca en línea, el asistente de documentos con IA y demos personalizadas.</p>
         </div>
         <div class="flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-[11px] leading-snug text-amber-200">
           <i data-lucide="shield-alert" class="w-4 h-4 flex-shrink-0 mt-0.5"></i>
-          <span data-i18n-html="html.settingsBackup.note">El archivo incluye contraseñas y llaves (Azure, cuenta de servicio de Firebase, API key de Quadient Cloud): guárdalo en un lugar seguro. <strong>No incluye los ambientes ni sus datos de Flex</strong>; el contenido de Inspire se respalda exportándolo desde ICM.</span>
+          <span data-i18n-html="html.settingsBackup.note">El archivo incluye contraseñas y llaves (Azure, cuenta de servicio de Firebase, API key de Quadient Cloud, API key de Gemini): guárdalo en un lugar seguro. <strong>No incluye los ambientes ni sus datos de Flex</strong>; el contenido de Inspire se respalda exportándolo desde ICM.</span>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <a href="/api/settings/export" download class="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-brand-600 hover:bg-brand-500 text-white shadow-lg">
@@ -602,7 +767,7 @@
     <!-- --------------------------------------------------------------------- -->
     <!-- VIEW 6: Ayuda (manual de usuario, docs/manual-usuario.*.md)           -->
     <!-- --------------------------------------------------------------------- -->
-    <section id="view-help" class="hidden">
+    <section id="view-help" class="hidden max-w-7xl mx-auto w-full">
       <p id="help-lang-note" class="hidden mb-4 text-xs text-sky-200 bg-sky-500/10 border border-sky-500/30 rounded-lg px-3 py-2" data-i18n="html.help.onlySpanish">El manual está disponible en español.</p>
       <div id="help-content" class="help-layout">
         <p class="text-sm text-slate-500" data-i18n="html.help.loading">Cargando manual…</p>
@@ -715,7 +880,12 @@
         <div class="grid grid-cols-2 gap-4">
           <div>
             <label class="block text-xs font-semibold text-slate-300 uppercase mb-1" data-i18n="html.newEnv.version">Versión de Inspire</label>
-            <input type="text" id="new-env-version" value="17.5-latest" required class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white focus:outline-none focus:border-brand-500">
+            <!-- Filled from the versions published in Azure (renderNewEnvVersions); without that list it takes a typed version -->
+            <select id="new-env-version" required class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-sm font-mono text-white focus:outline-none focus:border-brand-500">
+              <option value="17.5-latest">17.5-latest</option>
+            </select>
+            <input type="text" id="new-env-version-text" value="17.5-latest" hidden class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white focus:outline-none focus:border-brand-500">
+            <p id="new-env-version-hint" class="text-[11px] text-slate-500 mt-1"></p>
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-300 uppercase mb-1" data-i18n="html.newEnv.port">Puerto Interactive (Host)</label>
@@ -770,9 +940,19 @@
               </label>
             </div>
 
+            <!-- ICM folder outside the company root that Interactive production may read (ALLOW_DIRECTORIES) -->
+            <div id="new-allowed-dir-group" class="bg-slate-900/80 border border-slate-800 rounded-xl p-3 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <label for="new-env-allowed-dir" class="block text-xs font-semibold text-emerald-300" data-i18n="html.stack.allowedDir">Carpeta de ICM permitida fuera de la compañía</label>
+                <span class="text-[10px] text-emerald-400 font-mono bg-emerald-500/10 px-1.5 py-0.5 rounded">ALLOW_DIRECTORIES</span>
+              </div>
+              <input type="text" id="new-env-allowed-dir" maxlength="306" spellcheck="false" placeholder="icm://Interactive/ProductionConfigurations" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 placeholder:text-slate-600">
+              <span class="block text-[10px] text-slate-500 leading-snug" data-i18n-html="html.stack.allowedDirHint">La producción de Interactive solo lee la carpeta de la compañía y esta (con sus subcarpetas). Por defecto <code>ProductionConfigurations</code>, donde está <code>ChannelOutputDelivery.wfd</code>; sin ella falla con el error 8514. Vacío = solo la carpeta de la compañía.</span>
+            </div>
+
             <!-- Demo Mode Checkbox (Inside Interactive group) -->
             <div id="new-interactive-demo-group" class="bg-slate-900/80 border border-slate-800 rounded-xl p-3 flex items-start gap-3 transition">
-              <input type="checkbox" id="new-env-demo-mode" checked class="mt-1 w-4 h-4 rounded border-slate-700 text-emerald-600 bg-slate-950 focus:ring-emerald-500 cursor-pointer">
+              <input type="checkbox" id="new-env-demo-mode" onchange="toggleDemoDir('new')" checked class="mt-1 w-4 h-4 rounded border-slate-700 text-emerald-600 bg-slate-950 focus:ring-emerald-500 cursor-pointer">
               <label for="new-env-demo-mode" class="cursor-pointer">
                 <span class="block text-xs font-semibold text-white flex items-center gap-1.5">
                   <span data-i18n="html.stack.demoMode">Activar "Demo Mode" en Interactive</span>
@@ -782,6 +962,15 @@
                   Copia y monta automáticamente la configuración <code>demo-mode</code> (usuarios preconfigurados con contraseñas y avatares por vertical) en el directorio <code>config/demo-mode</code> de Inspire Interactive.
                 </span>
               </label>
+            </div>
+            <!-- Demo mode folder on this computer (users.json + images), shown while demo mode is on -->
+            <div id="new-demo-dir-group" class="bg-slate-900/80 border border-slate-800 rounded-xl p-3 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <label for="new-env-demo-mode-dir" class="block text-xs font-semibold text-emerald-300" data-i18n="html.stack.demoDir">Carpeta del modo demo (opcional)</label>
+                <span class="text-[10px] text-emerald-400 font-mono bg-emerald-500/10 px-1.5 py-0.5 rounded">config/demo-mode</span>
+              </div>
+              <input type="text" id="new-env-demo-mode-dir" placeholder="/home/usuario/QuadientDemos/demo-mode (vacío = volumen de Docker)" data-i18n-attr="placeholder:html.stack.demoDirPh" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 placeholder:text-slate-600">
+              <p class="text-[10px] text-slate-400 leading-relaxed" data-i18n-html="html.stack.demoDirHint">Carpeta de tu equipo con <code>users.json</code> y la carpeta <code>images</code>. Si está vacía se llena con los usuarios de ejemplo; lo que ya tenga no se sobrescribe. Edítala y reinicia el contenedor de Interactive para aplicar los cambios.</p>
             </div>
           </div>
 
@@ -981,9 +1170,19 @@
               </label>
             </div>
 
+            <!-- ICM folder outside the company root that Interactive production may read (ALLOW_DIRECTORIES) -->
+            <div id="edit-allowed-dir-group" class="bg-slate-900/80 border border-slate-800 rounded-xl p-3 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <label for="edit-env-allowed-dir" class="block text-xs font-semibold text-emerald-300" data-i18n="html.stack.allowedDir">Carpeta de ICM permitida fuera de la compañía</label>
+                <span class="text-[10px] text-emerald-400 font-mono bg-emerald-500/10 px-1.5 py-0.5 rounded">ALLOW_DIRECTORIES</span>
+              </div>
+              <input type="text" id="edit-env-allowed-dir" maxlength="306" spellcheck="false" placeholder="icm://Interactive/ProductionConfigurations" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 placeholder:text-slate-600">
+              <span class="block text-[10px] text-slate-500 leading-snug" data-i18n-html="html.stack.allowedDirHint">La producción de Interactive solo lee la carpeta de la compañía y esta (con sus subcarpetas). Por defecto <code>ProductionConfigurations</code>, donde está <code>ChannelOutputDelivery.wfd</code>; sin ella falla con el error 8514. Vacío = solo la carpeta de la compañía.</span>
+            </div>
+
             <!-- Demo Mode Checkbox (Inside Interactive group) -->
             <div id="edit-interactive-demo-group" class="bg-slate-900/80 border border-slate-800 rounded-xl p-3 flex items-start gap-3 transition">
-              <input type="checkbox" id="edit-env-demo-mode" class="mt-1 w-4 h-4 rounded border-slate-700 text-emerald-600 bg-slate-950 focus:ring-emerald-500 cursor-pointer">
+              <input type="checkbox" id="edit-env-demo-mode" onchange="toggleDemoDir('edit')" class="mt-1 w-4 h-4 rounded border-slate-700 text-emerald-600 bg-slate-950 focus:ring-emerald-500 cursor-pointer">
               <label for="edit-env-demo-mode" class="cursor-pointer">
                 <span class="block text-xs font-semibold text-white flex items-center gap-1.5">
                   <span data-i18n="html.stack.demoMode">Activar "Demo Mode" en Interactive</span>
@@ -992,6 +1191,15 @@
                   Monta automáticamente usuarios preconfigurados con contraseñas y avatares por vertical en <code>config/demo-mode</code>.
                 </span>
               </label>
+            </div>
+            <!-- Demo mode folder on this computer (users.json + images), shown while demo mode is on -->
+            <div id="edit-demo-dir-group" class="bg-slate-900/80 border border-slate-800 rounded-xl p-3 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <label for="edit-env-demo-mode-dir" class="block text-xs font-semibold text-emerald-300" data-i18n="html.stack.demoDir">Carpeta del modo demo (opcional)</label>
+                <span class="text-[10px] text-emerald-400 font-mono bg-emerald-500/10 px-1.5 py-0.5 rounded">config/demo-mode</span>
+              </div>
+              <input type="text" id="edit-env-demo-mode-dir" placeholder="/home/usuario/QuadientDemos/demo-mode (vacío = volumen de Docker)" data-i18n-attr="placeholder:html.stack.demoDirPh" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 placeholder:text-slate-600">
+              <p class="text-[10px] text-slate-400 leading-relaxed" data-i18n-html="html.stack.demoDirHint">Carpeta de tu equipo con <code>users.json</code> y la carpeta <code>images</code>. Si está vacía se llena con los usuarios de ejemplo; lo que ya tenga no se sobrescribe. Edítala y reinicia el contenedor de Interactive para aplicar los cambios.</p>
             </div>
           </div>
 

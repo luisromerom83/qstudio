@@ -33,3 +33,7 @@ node_modules/
 
 # Quadient Advantage Web SDK: proprietary, copied locally (see the README next to it)
 use-cases/cases/das-inbox/public/vendor/web-runtime.js
+
+# Everything the Studio stores at run time (settings, credentials, users)
+manager/data/*.json
+manager/data/.*env

@@ -1,0 +1,18 @@
+{
+  "id": "ai-designer",
+  "name": "Asistente de documentos con IA",
+  "description": "Describe una comunicación y Claude la construye en Inspire Designer: propone los datos de muestra, arma el workflow (WFD), renderiza la primera página y lo guarda en ICM.",
+  "icon": "✨",
+  "requires": [],
+  "order": 50,
+  "i18n": {
+    "en-US": {
+      "name": "AI document assistant",
+      "description": "Describe a communication and Claude builds it in Inspire Designer: it proposes the sample data, builds the workflow (WFD), renders the first page and saves it to ICM."
+    },
+    "pt-BR": {
+      "name": "Assistente de documentos com IA",
+      "description": "Descreva uma comunicação e o Claude a constrói no Inspire Designer: propõe os dados de exemplo, monta o workflow (WFD), renderiza a primeira página e o salva no ICM."
+    }
+  }
+}

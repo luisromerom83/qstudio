@@ -49,10 +49,20 @@ function readBranding() {
   };
 }
 
-const branding = readBranding();
-const logoRev = branding.logo ? crypto.createHash('sha1').update(branding.logo.data).digest('hex').slice(0, 10) : '';
+// Read again whenever Studio Manager changes the BRAND_* variables (runtime/config.json, no restart)
+let cached = null;
+function current() {
+  const key = ['BRAND_PRIMARY', 'BRAND_SECONDARY', 'BRAND_TERTIARY', 'BRAND_LOGO'].map(k => process.env[k] || '').join('|');
+  if (!cached || cached.key !== key) {
+    const branding = readBranding();
+    const logoRev = branding.logo ? crypto.createHash('sha1').update(branding.logo.data).digest('hex').slice(0, 10) : '';
+    cached = { key, branding, logoRev };
+  }
+  return cached;
+}
 
 function script() {
+  const { branding, logoRev } = current();
   const payload = { vars: branding.vars, logo: branding.logo ? `/branding/logo?v=${logoRev}` : null };
   return `(function () {
   var b = ${JSON.stringify(payload)};
@@ -87,6 +97,7 @@ router.get('/branding.js', (req, res) => {
 });
 
 router.get('/branding/logo', (req, res) => {
+  const { branding } = current();
   if (!branding.logo) return res.status(404).end();
   res.set({
     'Content-Type': branding.logo.type,

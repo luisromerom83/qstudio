@@ -1,0 +1,14 @@
+{
+  "location": "icm://ai/carta-bienvenida-ia4.wfd",
+  "description": "Carta de bienvenida de un banco a un cliente nuevo, en español, tamaño carta, una página. Encabezado con el nombre del banco (\"Banco Demo\") y la fecha de apertura; saludo con el nombre del cliente; un párrafo que confirma la apertura de su producto con el número de cuenta; una tabla con los beneficios del producto (beneficio y descripción); cierre cordial y firma de \"Atención a Clientes\". Estilo limpio y profesional, color corporativo azul marino.",
+  "sample": {
+    "cliente": { "nombre": "Ana Martínez López", "numeroCuenta": "0123 4567 8901" },
+    "producto": "Cuenta Digital Plus",
+    "fechaApertura": "29/10/2026",
+    "beneficios": [
+      { "beneficio": "Sin comisiones", "descripcion": "No pagas comisión por manejo de cuenta." },
+      { "beneficio": "Tarjeta digital", "descripcion": "Compra en línea con una tarjeta virtual segura." },
+      { "beneficio": "Transferencias inmediatas", "descripcion": "Envía dinero las 24 horas, todos los días." }
+    ]
+  }
+}

@@ -3,6 +3,7 @@ Docker & Docker Compose Service
 Handles container lifecycle, healthchecks, stats and logs.
 """
 import subprocess
+import threading
 import json
 import os
 import shlex
@@ -20,11 +21,29 @@ class DockerService:
                 use_sg = res.returncode != 0
             except Exception:
                 use_sg = True
+            if use_sg and not cls._sg_available():
+                # Inside the Studio container (Docker Desktop, Windows) there is no 'sg' or no docker group:
+                # wrapping would only hide Docker's real error (e.g. the socket isn't mounted) behind
+                # "sg: no such group"
+                return False
             if not use_sg:
                 # Only cache success; a failing daemon may come back later
                 cls._use_sg = False
             return use_sg
         return cls._use_sg
+
+    @staticmethod
+    def _sg_available() -> bool:
+        """'sg docker' only helps where the sg command and a docker group both exist."""
+        import grp
+        import shutil
+        if not shutil.which("sg"):
+            return False
+        try:
+            grp.getgrnam("docker")
+            return True
+        except KeyError:
+            return False
 
     @classmethod
     def _run_cmd(cls, cmd: str, timeout: int = 60, cwd: Optional[str] = None, input_data: Optional[str] = None) -> Tuple[int, str, str]:
@@ -50,6 +69,29 @@ class DockerService:
             return -1, "", "Comando excedió el tiempo límite (timeout)"
         except Exception as e:
             return -1, "", str(e)
+
+    @classmethod
+    def run_streaming(cls, cmd: str, on_line, timeout: int = 600, cwd: Optional[str] = None) -> Tuple[int, str]:
+        """Like _run_cmd, but hands every output line (stdout and stderr together) to on_line as it comes,
+        for progress shown while it runs. Returns the exit code and the whole output."""
+        full_cmd = ["sg", "docker", "-c", cmd] if cls._needs_sg() else ["bash", "-c", cmd]
+        lines: List[str] = []
+        try:
+            proc = subprocess.Popen(full_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=cwd, bufsize=1)
+        except Exception as e:
+            return -1, str(e)
+        timer = threading.Timer(timeout, proc.kill)
+        timer.start()
+        try:
+            for line in proc.stdout:
+                line = line.rstrip()
+                if line:
+                    lines.append(line)
+                    on_line(line)
+            proc.wait()
+        finally:
+            timer.cancel()
+        return proc.returncode, "\n".join(lines)
 
     @classmethod
     def test_docker_available(cls) -> Tuple[bool, str]:
@@ -132,9 +174,32 @@ class DockerService:
             return False, f"Acción inválida: {action}"
         cmd = f"docker {action} {shlex.quote(container_name_or_id)}"
         code, out, err = cls._run_cmd(cmd, timeout=30)
-        if code == 0:
-            return True, f"Contenedor {action} completado"
-        return False, err or out
+        if code != 0:
+            return False, err or out
+        if action in ("start", "restart"):
+            # A container that joined this one's network (network_mode "service:x", e.g. interactive-ips on
+            # interactive, ips on scaler) stays on the old network after a restart: Interactive or Scaler can
+            # no longer reach their IPS on localhost. Restarting them puts them on the new one.
+            for dep in cls._network_dependents(container_name_or_id):
+                cls._run_cmd(f"docker restart {shlex.quote(dep)}", timeout=30)
+        return True, f"Contenedor {action} completado"
+
+    @classmethod
+    def _network_dependents(cls, container_name_or_id: str) -> List[str]:
+        """Running containers whose network_mode is this container's network."""
+        code, cid, _ = cls._run_cmd(f"docker inspect -f '{{{{.Id}}}}' {shlex.quote(container_name_or_id)}", timeout=10)
+        if code != 0 or not cid.strip():
+            return []
+        code, out, _ = cls._run_cmd("docker ps -q", timeout=10)
+        ids = out.split() if code == 0 else []
+        if not ids:
+            return []
+        code, out, _ = cls._run_cmd(
+            "docker inspect -f '{{.Name}} {{.HostConfig.NetworkMode}}' " + " ".join(shlex.quote(i) for i in ids), timeout=10)
+        if code != 0:
+            return []
+        target = f"container:{cid.strip()}"
+        return [name.lstrip("/") for name, mode in (l.split(" ", 1) for l in out.splitlines() if " " in l) if mode.strip() == target]
 
     @classmethod
     def container_logs(cls, container_name_or_id: str, tail: int = 150) -> str:

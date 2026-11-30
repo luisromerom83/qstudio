@@ -1,0 +1,37 @@
+# ==============================================================================
+# Demo & PoC Studio - PresalesStudio (Docker Desktop on Windows, WSL 2)
+# ==============================================================================
+# Run (in the folder of this file):
+#   docker rm -f PresalesStudio          # only if an old container without the socket exists
+#   docker compose -f docker-compose.presales.yml pull
+#   docker compose -f docker-compose.presales.yml up -d
+#   docker exec PresalesStudio docker info --format '{{.ServerVersion}}'   # must print a version
+#
+# Open: http://localhost:9090
+# ==============================================================================
+services:
+  studio-manager:
+    image: luisromerom/inspire-flex-demo-studio:latest
+    container_name: PresalesStudio
+    restart: unless-stopped
+    ports:
+      # This computer only: the console has no password and keeps credentials (Azure, license)
+      - "127.0.0.1:9090:8090"
+    environment:
+      # Initial language: es-MX, en-US or pt-BR (empty = browser language)
+      - STUDIO_LANG=es-MX
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock      # required: lets the Studio control Docker
+      - studio_data:/app/manager/data                  # settings, credentials and environment list
+      - studio_environments:/app/manager/environments  # compose and .env of each environment
+      - studio_docker_config:/root/.docker             # Azure (ACR) session
+
+volumes:
+  studio_data:
+    name: studio_data
+  studio_environments:
+    name: studio_environments
+  studio_docker_config:
+    name: studio_docker_config

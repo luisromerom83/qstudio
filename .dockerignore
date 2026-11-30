@@ -20,3 +20,7 @@ manager/data/firebase-web.json
 manager/data/das-cloud.json
 use-cases/node_modules
 manager/data/das-demos.json
+
+# Everything the Studio stores at run time (settings, credentials, users)
+manager/data/*.json
+manager/data/.*env
