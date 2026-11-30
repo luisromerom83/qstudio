@@ -29,6 +29,18 @@ MANIFEST_TYPES = ", ".join([
 ])
 
 
+VERSION_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "VERSION")
+
+
+def studio_version() -> str:
+    """Studio version from the VERSION file at the repository root (copied into the image)."""
+    try:
+        with open(VERSION_FILE) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 class SelfUpdateService:
     def __init__(self, data_dir: str):
         self.data_dir = data_dir
@@ -165,6 +177,7 @@ class SelfUpdateService:
                 result = self._check()
                 self._cache = (time.time(), result)
         result["last_update"] = self._last_log()
+        result["version"] = studio_version()
         return result
 
     def _check(self) -> Dict[str, Any]:

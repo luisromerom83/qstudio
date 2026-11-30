@@ -1000,6 +1000,11 @@ function renderStudioUpdate() {
   const u = studioUpdate;
   document.getElementById("studio-update-pill")?.classList.toggle("hidden", !(u && u.available === true) || studioUpdating);
   document.getElementById("studio-update-pill")?.classList.toggle("inline-flex", Boolean(u && u.available === true) && !studioUpdating);
+  const version = document.getElementById("studio-version");
+  if (version) {
+    version.textContent = u && u.version ? `v${u.version}` : "";
+    version.classList.toggle("hidden", !(u && u.version));
+  }
   const body = document.getElementById("studio-update-body");
   if (!body) return;
   if (studioUpdating) {

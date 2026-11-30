@@ -31,6 +31,7 @@ COPY init-databases.sql .
 COPY grant_impersonation.java .
 COPY clean_config.json .
 COPY docker-compose.yml .
+COPY VERSION .
 
 # Security hygiene: strip any local runtime files or credentials
 RUN rm -rf ./manager/environments/* \
