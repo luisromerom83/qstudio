@@ -62,6 +62,7 @@ window.addEventListener("studio:languagechange", () => {
   renderFirebaseStatus(lastFirebaseStatus);
   renderDasStatus(lastDasStatus);
   loadVolumes();
+  renderStudioUpdate();
   ["new", "edit"].forEach(prefix => {
     if (!document.getElementById(`${prefix}-env-modal`)?.open) return;
     renderUseCaseCheckboxes(prefix, selectedUseCases(prefix));
@@ -78,6 +79,8 @@ async function initApp() {
   await checkConfigAndOnboarding();
   await loadEnvironments();
   loadVolumes();
+  loadStudioUpdate();
+  setInterval(() => { if (!studioUpdating) loadStudioUpdate(); }, STUDIO_UPDATE_POLL_MS);
 
   // Keep card status current (containers can change outside the UI)
   setInterval(() => {
@@ -966,6 +969,120 @@ async function handleSaveHost(e) {
   } catch (err) {
     showAlert("error", t("app.common.networkError", { error: err.message }));
   }
+}
+
+// ------------------------------------------------------------------------------
+// Studio self-update: compare its image with Docker Hub, recreate its container with the new one
+// ------------------------------------------------------------------------------
+const STUDIO_UPDATE_POLL_MS = 30 * 60 * 1000;
+let studioUpdate = null;
+let studioUpdating = false;
+
+async function loadStudioUpdate(force = false) {
+  if (force) {
+    studioUpdate = null;
+    renderStudioUpdate();
+  }
+  try {
+    const res = await fetch(`/api/studio/update${force ? "?refresh=1" : ""}`);
+    studioUpdate = (await res.json()).update || { supported: false };
+  } catch (err) {
+    studioUpdate = { supported: true, available: null, error: err.message };
+  }
+  renderStudioUpdate();
+}
+
+function shortDigest(d) {
+  return d ? d.replace("sha256:", "").slice(0, 12) : "—";
+}
+
+function renderStudioUpdate() {
+  const u = studioUpdate;
+  document.getElementById("studio-update-pill")?.classList.toggle("hidden", !(u && u.available === true) || studioUpdating);
+  document.getElementById("studio-update-pill")?.classList.toggle("inline-flex", Boolean(u && u.available === true) && !studioUpdating);
+  const body = document.getElementById("studio-update-body");
+  if (!body) return;
+  if (studioUpdating) {
+    body.innerHTML = `<div class="flex items-center gap-2 text-amber-300"><i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i>${t("app.studioUpdate.updating")}</div>`;
+  } else if (!u) {
+    body.innerHTML = `<div class="flex items-center gap-2 text-slate-400"><i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i>${t("app.studioUpdate.checking")}</div>`;
+  } else if (!u.supported) {
+    body.innerHTML = `<p class="text-slate-400">${t(u.reason === "registry" ? "app.studioUpdate.otherRegistry" : "app.studioUpdate.notContainer")}</p>`;
+  } else {
+    const row = (label, value) => `<div class="flex justify-between gap-3 py-1 border-b border-slate-800/70 last:border-0"><span class="text-slate-400">${label}</span><span class="font-mono text-slate-200 text-xs break-all text-right">${value}</span></div>`;
+    let status;
+    if (u.available === true) {
+      status = `<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
+          <span class="text-emerald-300 flex items-center gap-2"><i data-lucide="arrow-up-circle" class="w-4 h-4"></i>${t("app.studioUpdate.available")}</span>
+          <button type="button" onclick="applyStudioUpdate()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold rounded-lg text-white">${t("app.studioUpdate.update")}</button>
+        </div>`;
+    } else if (u.available === false) {
+      status = `<p class="text-emerald-300 flex items-center gap-2"><i data-lucide="check-circle-2" class="w-4 h-4"></i>${t("app.studioUpdate.upToDate")}</p>`;
+    } else if (u.reason === "local_build") {
+      status = `<p class="text-slate-400">${t("app.studioUpdate.localBuild")}</p>`;
+    } else {
+      status = `<p class="text-amber-300">${t("app.studioUpdate.checkFailed", { error: escapeHtml(u.error || "") })}</p>`;
+    }
+    const last = u.last_update;
+    const lastHtml = last && !last.ok
+      ? `<details class="text-xs"><summary class="cursor-pointer text-rose-300">${t("app.studioUpdate.lastFailed", { date: escapeHtml(new Date(last.at * 1000).toLocaleString(currentLang)) })}</summary><pre class="mt-2 p-2 bg-slate-950 rounded border border-slate-800 whitespace-pre-wrap text-slate-400">${escapeHtml(last.log)}</pre></details>`
+      : "";
+    body.innerHTML = `<div class="space-y-3">
+        <div class="text-sm">
+          ${row(t("app.studioUpdate.image"), escapeHtml(u.image || ""))}
+          ${row(t("app.studioUpdate.installed"), escapeHtml(shortDigest(u.local_digest)) + (u.created ? ` · ${escapeHtml(new Date(u.created).toLocaleDateString(currentLang))}` : ""))}
+          ${row(t("app.studioUpdate.published"), escapeHtml(shortDigest(u.remote_digest)))}
+        </div>
+        ${status}${lastHtml}
+      </div>`;
+  }
+  lucide.createIcons();
+}
+
+function openStudioUpdate() {
+  switchTab("settings");
+  switchSettingsTab("inspire");
+  document.getElementById("studio-update-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+async function applyStudioUpdate() {
+  const { action } = await openActionDialog({
+    title: t("app.studioUpdate.confirmTitle"),
+    message: `<p>${t("app.studioUpdate.confirmBody")}</p>`,
+    actions: [{ id: "update", label: t("app.studioUpdate.update"), style: "primary" }]
+  });
+  if (action !== "update") return;
+  studioUpdating = true;
+  renderStudioUpdate();
+  try {
+    const res = await fetch("/api/studio/update", { method: "POST" });
+    const data = await res.json();
+    if (!data.success) {
+      studioUpdating = false;
+      showAlert("error", data.message);
+      loadStudioUpdate(true);
+      return;
+    }
+    showAlert("success", data.message);
+  } catch (err) {
+    studioUpdating = false;
+    showAlert("error", t("app.common.networkError", { error: err.message }));
+    renderStudioUpdate();
+    return;
+  }
+  // The Studio goes down while its container is replaced: wait until it stops answering and comes back
+  const started = Date.now();
+  let wentDown = false;
+  while (Date.now() - started < 5 * 60 * 1000) {
+    await new Promise(r => setTimeout(r, 3000));
+    try {
+      const res = await fetch("/api/studio/update", { cache: "no-store" });
+      if (res.ok && (wentDown || Date.now() - started > 90 * 1000)) break;
+    } catch {
+      wentDown = true;
+    }
+  }
+  window.location.reload();
 }
 
 function copyText(text) {

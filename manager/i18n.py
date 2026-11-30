@@ -285,6 +285,30 @@ CATALOG: Dict[str, Dict[str, str]] = {
         "en-US": "The Interactive allowed folder must look like icm://Interactive/<folder>",
         "pt-BR": "A pasta permitida do Interactive deve ter o formato icm://Interactive/<pasta>",
     },
+    "El Studio no está corriendo en un contenedor: actualízalo con docker compose pull": {
+        "en-US": "The Studio isn't running in a container: update it with docker compose pull",
+        "pt-BR": "O Studio não está rodando em um contêiner: atualize-o com docker compose pull",
+    },
+    "El contenedor del Studio no tiene montado /var/run/docker.sock": {
+        "en-US": "The Studio container doesn't have /var/run/docker.sock mounted",
+        "pt-BR": "O contêiner do Studio não tem /var/run/docker.sock montado",
+    },
+    "No se pudo descargar la imagen nueva: {detail}": {
+        "en-US": "Couldn't download the new image: {detail}",
+        "pt-BR": "Não foi possível baixar a nova imagem: {detail}",
+    },
+    "El Studio ya tiene la versión más reciente": {
+        "en-US": "The Studio already has the latest version",
+        "pt-BR": "O Studio já tem a versão mais recente",
+    },
+    "No se pudo iniciar la actualización: {detail}": {
+        "en-US": "Couldn't start the update: {detail}",
+        "pt-BR": "Não foi possível iniciar a atualização: {detail}",
+    },
+    "Actualizando el Studio: se reiniciará en unos segundos": {
+        "en-US": "Updating the Studio: it will restart in a few seconds",
+        "pt-BR": "Atualizando o Studio: ele será reiniciado em alguns segundos",
+    },
     "La URL de Quadient Cloud debe tener el formato https://<empresa>.quadientcloud.com": {
         "en-US": "The Quadient Cloud URL must look like https://<company>.quadientcloud.com",
         "pt-BR": "A URL do Quadient Cloud deve ter o formato https://<empresa>.quadientcloud.com",

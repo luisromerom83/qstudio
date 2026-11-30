@@ -20,6 +20,7 @@ from manager.services.acr_service import ACRService
 from manager.services.ai_service import AIService, CloudAuth, CloudAuthError
 from manager.services.docker_service import DockerService
 from manager.services.env_service import EnvService, VERTICAL_CATEGORIES
+from manager.services.self_update import SelfUpdateService
 from manager.i18n import resolve_lang, localize_payload
 
 app = Flask(
@@ -34,6 +35,7 @@ if not os.path.exists(ENV_FILE) and os.path.exists(os.path.join(BASE_DIR, ".quad
     ENV_FILE = os.path.join(BASE_DIR, ".quadient_credentials.env")
 
 env_service = EnvService(BASE_DIR)
+studio_updater = SelfUpdateService(DATA_DIR)
 
 # Only reachable as localhost: the port is published on 127.0.0.1, and checking the Host header also stops a web
 # page from reaching the API by pointing its own domain at 127.0.0.1 (DNS rebinding).
@@ -161,6 +163,15 @@ def update_das_config():
 def update_host_config():
     ok, msg = env_service.save_host_settings(request.json or {})
     return jsonify({"success": ok, "message": msg, "host": env_service.get_host_settings()}), (200 if ok else 400)
+
+@app.route("/api/studio/update", methods=["GET"])
+def studio_update_status():
+    return jsonify({"success": True, "update": studio_updater.status(force=request.args.get("refresh") == "1")})
+
+@app.route("/api/studio/update", methods=["POST"])
+def studio_update_start():
+    ok, msg = studio_updater.start_update()
+    return jsonify({"success": ok, "message": msg}), (200 if ok else 400)
 
 @app.route("/api/config/banking", methods=["POST"])
 def update_banking_config():

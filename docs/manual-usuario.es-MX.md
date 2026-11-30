@@ -37,7 +37,7 @@ La pantalla *Bienvenido a Demo & PoC Studio* pide el usuario ACR, el password o 
 | --- | --- |
 | Ver logs del Studio | `docker compose logs -f` |
 | Detener el Studio | `docker compose down` |
-| Actualizar a la última versión | `docker compose pull && docker compose up -d` |
+| Actualizar a la última versión | Desde el Studio: aviso **Actualización disponible** o Ajustes › General › Versión del Studio › **Actualizar**. En terminal: `docker compose pull && docker compose up -d` |
 
 Detener o actualizar el Studio no borra los ambientes ni sus datos.
 
@@ -198,6 +198,7 @@ Ajustes está organizado en cinco pestañas (General, Casos de uso, Firebase, IA
 | --- | --- | --- |
 | General | Credenciales de Azure Container Registry & Licencia | Registro, usuario y token de Azure, y el servidor de licencias (`CX_LIC_SERVER`). **Probar conexión ACR** valida las credenciales. Deja el token en blanco para conservar el actual. |
 | General | Dirección del host | IP o nombre con que otros equipos llegan a este (ICM, FTP). Se detecta sola en Linux; en Docker Desktop hay que escribirla. |
+| General | Versión del Studio | Compara la imagen del Studio con la publicada en Docker Hub (cada 30 min y con el botón de buscar). **Actualizar** descarga la nueva y recrea el contenedor con los mismos volúmenes, puertos y red; si falla, vuelve a la versión anterior y muestra el detalle. Los ambientes de Flex siguen corriendo. |
 | Casos de uso | Quadient Cloud para Digital Advantage Inbox | URL de Quadient Cloud, Application ID y Authentication Client ID de la aplicación de Digital Services. La aplicación necesita un almacén de usuarios con Inspire Authentication y autorregistro. |
 | Casos de uso | Banca en línea | Metadato y valor que identifican los estados de cuenta (por defecto `DocType` = `accstt`; distingue mayúsculas). Vacío muestra todos los documentos. Depende del apartado anterior. Incluye **Generar estados de cuenta** (ver abajo). |
 | Casos de uso | Demos personalizadas | Nombre, descripción, Application ID, Client ID y Document ID de cada demo con acceso anónimo. Los documentos deben venir de una aplicación de Digital Services con *Identity Provider = Anonymous Access*. |

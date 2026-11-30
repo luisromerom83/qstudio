@@ -122,6 +122,11 @@
         </nav>
 
         <div class="shrink-0 flex items-center gap-2">
+          <!-- A newer Studio image is published: opens the update card in Settings > General -->
+          <button type="button" id="studio-update-pill" onclick="openStudioUpdate()" class="hidden shrink-0 items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 transition whitespace-nowrap">
+            <i data-lucide="arrow-up-circle" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline" data-i18n="html.studioUpdate.pill">Actualización disponible</span>
+          </button>
           <!-- Interface language -->
           <select data-lang-select onchange="setLang(this.value)" aria-label="Idioma de la interfaz" data-i18n-attr="aria-label:html.header.language;title:html.header.language" title="Idioma de la interfaz"
             class="bg-slate-900 border border-slate-700 hover:border-slate-600 text-xs text-slate-200 rounded-md pl-2 pr-7 py-1.5 focus:outline-none focus:border-brand-500 cursor-pointer">
@@ -394,6 +399,21 @@
             <span data-i18n="html.host.save">Guardar</span>
           </button>
         </form>
+      </div>
+      <div id="studio-update-card" class="max-w-2xl mx-auto bg-slate-900/50 p-6 sm:p-8 rounded-2xl border border-slate-800 space-y-4">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-bold text-white flex items-center gap-2">
+              <i data-lucide="refresh-ccw" class="w-5 h-5 text-emerald-400"></i>
+              <span data-i18n="html.studioUpdate.title">Versión del Studio</span>
+            </h2>
+            <p class="text-xs text-slate-400 mt-1" data-i18n="html.studioUpdate.subtitle">Compara la imagen del Studio con la publicada en Docker Hub. Al actualizar se recrea su contenedor con los mismos volúmenes y puertos; tus ajustes y ambientes se conservan.</p>
+          </div>
+          <button type="button" onclick="loadStudioUpdate(true)" data-i18n-attr="title:html.studioUpdate.check;aria-label:html.studioUpdate.check" title="Buscar actualización" aria-label="Buscar actualización" class="shrink-0 p-2 rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800">
+            <i data-lucide="rotate-cw" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div id="studio-update-body" class="text-sm text-slate-300"></div>
       </div>
         </div>
 
