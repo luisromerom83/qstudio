@@ -4,8 +4,10 @@ replaces its container with one from the new image, with the same name, ports, v
 A container can't recreate itself while it runs, so a short-lived helper container (the new image, with the
 Docker socket) stops the Studio, starts the new one and, if that fails, brings the previous one back. The helper
 writes what it did to the Studio's data volume, so the new Studio can show it."""
+import http.client
 import json
 import os
+import socket
 import re
 import shlex
 import threading
@@ -92,6 +94,56 @@ class SelfUpdateService:
             raise RuntimeError("Docker Hub no devolvió el digest de la imagen")
         return digest, {digest} | {m.get("digest") for m in body.get("manifests") or [] if m.get("digest")}
 
+    @staticmethod
+    def _daemon_digest(repo: str, tag: str) -> str:
+        """Published digest asked through the Docker daemon (GET /distribution): it uses Docker's own proxy and
+        certificates, so it works behind corporate proxies that inspect HTTPS, where Python's TLS check fails."""
+        class UnixConnection(http.client.HTTPConnection):
+            def connect(self):
+                self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                self.sock.settimeout(30)
+                self.sock.connect("/var/run/docker.sock")
+        conn = UnixConnection("localhost")
+        try:
+            conn.request("GET", f"/distribution/docker.io/{repo}:{tag}/json")
+            res = conn.getresponse()
+            body = res.read().decode("utf-8", "replace")
+        finally:
+            conn.close()
+        if res.status != 200:
+            try:
+                body = json.loads(body).get("message", body)
+            except ValueError:
+                pass
+            raise RuntimeError(body.strip() or f"HTTP {res.status}")
+        digest = (json.loads(body).get("Descriptor") or {}).get("digest", "")
+        if not digest.startswith("sha256:"):
+            raise RuntimeError("Docker Hub no devolvió el digest de la imagen")
+        return digest
+
+    def _published(self, repo: str, tag: str, container: Dict[str, Any]) -> Tuple[str, set]:
+        """Published digest and the local digests that mean "this is it": the index itself and, when that image
+        is already here, the manifest of the container's platform (what the containerd store records)."""
+        try:
+            digest = self._daemon_digest(repo, tag)
+        except Exception as daemon_err:
+            try:
+                return self._remote_digests(repo, tag)
+            except Exception:
+                raise daemon_err
+        covered = {digest}
+        platform = (container.get("ImageManifestDescriptor") or {}).get("platform") or {}
+        ref = shlex.quote(f"{repo.removeprefix('library/')}@{digest}")
+        cmds = [f"docker image inspect --format '{{{{.Id}}}}' {ref}"]
+        if platform.get("os") and platform.get("architecture"):
+            plat = "/".join(x for x in (platform["os"], platform["architecture"], platform.get("variant")) if x)
+            cmds.append(f"docker image inspect --platform {shlex.quote(plat)} --format '{{{{.Id}}}}' {ref}")
+        for cmd in cmds:
+            code, out, _ = DockerService._run_cmd(cmd, timeout=15)
+            if code == 0 and out.strip().startswith("sha256:"):
+                covered.add(out.strip())
+        return digest, covered
+
     def _local_digests(self, container: Dict[str, Any]) -> Tuple[set, Dict[str, Any]]:
         """Digests that identify the image the container runs: the registry digests of its image and, with the
         containerd image store (Docker Desktop's default), the manifest of its platform."""
@@ -100,6 +152,8 @@ class SelfUpdateService:
         desc = container.get("ImageManifestDescriptor") or {}
         if str(desc.get("digest", "")).startswith("sha256:"):
             digests.add(desc["digest"])
+        if str(container.get("Image", "")).startswith("sha256:"):
+            digests.add(container["Image"])
         return digests, image
 
     # ------------------------------------------------------------------ status
@@ -128,7 +182,7 @@ class SelfUpdateService:
             info["reason"] = "registry"
             return info
         try:
-            remote, covered = self._remote_digests(*parsed)
+            remote, covered = self._published(*parsed, container)
         except Exception as e:  # network, rate limit, private repo
             info.update(available=None, error=str(e))
             return info
