@@ -202,9 +202,24 @@
           <!-- Rendered from /api/config verticals -->
         </div>
         <span id="env-count" class="hidden"></span>
-        <button type="button" onclick="lastEnvSnapshot = ''; loadEnvironments()" class="shrink-0 text-xs text-slate-400 hover:text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap">
-          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> <span data-i18n="html.common.refresh">Refrescar</span>
-        </button>
+        <div class="shrink-0 flex items-center gap-3">
+          <button type="button" onclick="document.getElementById('import-env-file').click()" class="text-xs text-slate-400 hover:text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="upload" class="w-3.5 h-3.5"></i> <span data-i18n="html.catalog.import">Importar ambiente</span>
+          </button>
+          <input type="file" id="import-env-file" accept=".zip,application/zip" class="hidden" onchange="importEnvironment(this)">
+          <button type="button" onclick="lastEnvSnapshot = ''; loadEnvironments()" class="text-xs text-slate-400 hover:text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> <span data-i18n="html.common.refresh">Refrescar</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Import in progress: upload percentage, then the restore steps -->
+      <div id="import-progress" class="hidden rounded-xl border border-slate-800 bg-slate-900 p-4" role="status" aria-live="polite">
+        <div class="flex items-center justify-between gap-2 text-sm text-slate-200">
+          <span class="flex items-center gap-2 min-w-0"><i data-lucide="loader-2" class="w-4 h-4 animate-spin shrink-0"></i><span data-role="label" class="truncate"></span></span>
+          <span data-role="step" class="font-mono text-xs text-slate-500 whitespace-nowrap"></span>
+        </div>
+        <div class="mt-2 h-1 rounded-full bg-slate-800 overflow-hidden"><div data-role="bar" class="h-full bg-brand-600 transition-all duration-500" style="width:0%"></div></div>
       </div>
 
       <!-- Environments Grid -->

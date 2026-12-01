@@ -84,6 +84,24 @@ Cada ambiente es una demo aislada con su propia versión de Inspire, sus servici
 
 En **Servicios y logs**, elige el ambiente y pulsa **Configurar servicios**. Tiene las mismas pestañas que la creación; al pulsar **Guardar cambios** el Studio actualiza los contenedores.
 
+**Clonar un ambiente**
+
+En la tarjeta del ambiente pulsa **Clonar ambiente** (ícono de copiar) y escribe el nombre del clon. El Studio crea un ambiente nuevo con las mismas opciones, marca, guion y diseño, y copia todos sus datos: Postgres (Scaler, ICM e Interactive), archivos de Interactive, carpetas de Scaler, Demo Mode y casos de uso.
+
+- Si el ambiente está corriendo, se detiene mientras se copian sus datos y después se inicia de nuevo.
+- El clon tiene sus propios puertos y volúmenes de Docker, aunque el original use carpetas propias en el equipo.
+- El clon ya queda inicializado: al activarlo arranca con los datos copiados.
+- Las direcciones con puertos guardadas dentro de los datos (por ejemplo en Scaler o Interactive) siguen apuntando al original: revísalas.
+
+**Llevar un ambiente a otro equipo**
+
+1. En la tarjeta del ambiente pulsa **Exportar ambiente** (ícono de descarga). El Studio genera un `.zip` con las opciones, marca, guion, diseño y todos los datos del ambiente, y lo descarga en tu navegador. Si el ambiente está corriendo, se detiene mientras se empacan sus datos y después se inicia de nuevo.
+2. En el otro equipo, en **Catálogo** pulsa **Importar ambiente**, elige el `.zip` y, si quieres, un nombre nuevo. El ambiente se crea con sus propios puertos y queda listo para activarse.
+
+- El `.zip` no incluye tus credenciales de Azure: cada equipo usa las suyas.
+- Pesa aproximadamente lo mismo que los datos del ambiente (las bases de datos de Inspire casi no se comprimen); revisa el espacio libre en ambos equipos.
+- El otro equipo descarga las imágenes de Inspire de la versión del ambiente al activarlo.
+
 **Eliminar un ambiente**
 
 Pulsa **Eliminar ambiente** y elige:

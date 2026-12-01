@@ -1449,7 +1449,7 @@ function progressBlock(envId, busy) {
       <div class="mt-2 h-1 rounded-full bg-slate-800 overflow-hidden">
         <div data-role="bar" class="h-full bg-brand-600 transition-all duration-500" style="width:${pct}%"></div>
       </div>
-      <p class="mt-2 text-[11px] text-slate-500">${t("app.progress.firstRunHint")}</p>
+      <p class="mt-2 text-[11px] text-slate-500">${t(busy.kind === "clone" ? "app.clone.hint" : busy.kind === "export" ? "app.export.hint" : "app.progress.firstRunHint")}</p>
     </div>`;
 }
 
@@ -1610,7 +1610,7 @@ function renderEnvironments() {
     let primaryAction;
     if (busy) {
       primaryAction = `<button type="button" disabled class="px-3 py-1.5 rounded-md text-sm font-medium inline-flex items-center gap-1.5 bg-slate-800 text-slate-400 cursor-wait">
-        <i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i>${busy.kind === "stop" ? t("app.status.stoppingEllipsis") : t("app.status.activatingEllipsis")}</button>`;
+        <i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i>${busy.kind === "stop" ? t("app.status.stoppingEllipsis") : busy.kind === "clone" ? t("app.clone.cloningEllipsis") : busy.kind === "export" ? t("app.export.exportingEllipsis") : t("app.status.activatingEllipsis")}</button>`;
     } else if (isRunning) {
       primaryAction = `<button type="button" onclick="stopDemo('${env.id}')" class="px-3 py-1.5 rounded-md text-sm font-medium inline-flex items-center gap-1.5 border border-slate-700 text-slate-200 hover:bg-slate-800 transition">
         <i data-lucide="square" class="w-3.5 h-3.5"></i>${t("app.actions.stop")}</button>`;
@@ -1669,6 +1669,8 @@ function renderEnvironments() {
         <div class="flex items-center gap-0.5">
           ${iconButton("settings-2", t("app.actions.configureServices"), `openEditEnvModal('${env.id}')`, { disabled: !!busy })}
           ${iconButton("server", t("app.actions.viewServices"), `viewEnvServices('${env.id}')`)}
+          ${iconButton("copy", t("app.actions.cloneEnv"), `cloneEnvironment('${env.id}')`, { disabled: !!busy })}
+          ${iconButton("download", t("app.actions.exportEnv"), `exportEnvironment('${env.id}')`, { disabled: !!busy })}
           <span class="w-px h-4 bg-slate-800 mx-1" aria-hidden="true"></span>
           ${iconButton("trash-2", t("app.actions.deleteEnv"), `deleteEnvironment('${env.id}')`, { danger: true, disabled: !!busy })}
         </div>
@@ -1730,6 +1732,181 @@ async function activateDemo(envId, exclusive = true, { restart = false } = {}) {
   } finally {
     clearInterval(poller);
     busyEnvs.delete(envId);
+    lastEnvSnapshot = "";
+    await loadEnvironments();
+  }
+}
+
+// Clone: a new environment with the same options and a copy of the data; a running source stops while it's copied
+async function cloneEnvironment(envId) {
+  const env = allEnvironments.find(e => e.id === envId);
+  if (!env || busyEnvs.has(envId)) return;
+  const running = env.status === "running" || env.status === "partial";
+  const { action, value } = await openActionDialog({
+    title: t("app.clone.title", { name: env.name }),
+    message: `<p>${t("app.clone.body")}</p>` + (running ? `<p class="text-amber-300">${t("app.clone.runningNote")}</p>` : ""),
+    input: { label: t("app.clone.nameLabel"), value: t("app.clone.defaultName", { name: env.name }) },
+    actions: [{ id: "clone", label: t("app.clone.action"), style: "primary", gate: "value", default: true }]
+  });
+  if (action !== "clone") return;
+
+  busyEnvs.set(envId, { kind: "clone", label: t("app.progress.preparing"), step: 0, total: 1 });
+  renderEnvironments();
+  const poller = setInterval(async () => {
+    try {
+      const progress = await fetchProgress(envId);
+      if (progress && busyEnvs.has(envId)) {
+        Object.assign(busyEnvs.get(envId), progress);
+        updateProgressUI(envId);
+      }
+    } catch (_) { /* transient; next tick retries */ }
+  }, PROGRESS_POLL_MS);
+
+  try {
+    const res = await fetch(`/api/environments/${encodeURIComponent(envId)}/clone`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: (value || "").trim() })
+    });
+    const data = await res.json();
+    if (data.success && data.environment) {
+      const from = env.ports || {}, to = data.environment.ports || {};
+      const pairs = ["interactive", "scaler", "icm"].filter(k => from[k] && to[k]).map(k => `${k} ${from[k]} → ${to[k]}`).join(", ");
+      showAlert("success", t("app.clone.done", { name: data.environment.name, ports: pairs }));
+    } else {
+      showAlert("error", data.message);
+    }
+  } catch (err) {
+    showAlert("error", t("app.common.networkError", { error: err.message }));
+  } finally {
+    clearInterval(poller);
+    busyEnvs.delete(envId);
+    lastEnvSnapshot = "";
+    await loadEnvironments();
+  }
+}
+
+function formatBytes(bytes) {
+  const units = ["B", "KB", "MB", "GB"];
+  let i = 0, n = bytes || 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(i ? 1 : 0)} ${units[i]}`;
+}
+
+// Export: a zip with the environment's options and data, to import it on another computer
+async function exportEnvironment(envId) {
+  const env = allEnvironments.find(e => e.id === envId);
+  if (!env || busyEnvs.has(envId)) return;
+  const running = env.status === "running" || env.status === "partial";
+  const { action } = await openActionDialog({
+    title: t("app.export.title", { name: env.name }),
+    message: `<p>${t("app.export.body")}</p>` + (running ? `<p class="text-amber-300">${t("app.export.runningNote")}</p>` : ""),
+    actions: [{ id: "export", label: t("app.export.action"), style: "primary", default: true }]
+  });
+  if (action !== "export") return;
+
+  busyEnvs.set(envId, { kind: "export", label: t("app.progress.preparing"), step: 0, total: 1 });
+  renderEnvironments();
+  const poller = setInterval(async () => {
+    try {
+      const progress = await fetchProgress(envId);
+      if (progress && busyEnvs.has(envId)) {
+        Object.assign(busyEnvs.get(envId), progress);
+        updateProgressUI(envId);
+      }
+    } catch (_) { /* transient; next tick retries */ }
+  }, PROGRESS_POLL_MS);
+
+  try {
+    const res = await fetch(`/api/environments/${encodeURIComponent(envId)}/export`, { method: "POST" });
+    const data = await res.json();
+    if (data.success && data.export) {
+      showAlert("success", t("app.export.done", { size: formatBytes(data.export.size) }));
+      const link = Object.assign(document.createElement("a"), {
+        href: `/api/exports/${data.export.token}?name=${encodeURIComponent(data.export.filename)}`,
+        download: data.export.filename
+      });
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } else {
+      showAlert("error", data.message);
+    }
+  } catch (err) {
+    showAlert("error", t("app.common.networkError", { error: err.message }));
+  } finally {
+    clearInterval(poller);
+    busyEnvs.delete(envId);
+    lastEnvSnapshot = "";
+    await loadEnvironments();
+  }
+}
+
+// Import: uploads a zip made by Export and creates the environment from it, with its own ports
+async function importEnvironment(input) {
+  const file = input.files && input.files[0];
+  input.value = "";
+  if (!file) return;
+  const { action, value } = await openActionDialog({
+    title: t("app.import.title"),
+    message: `<p>${t("app.import.body", { file: `<span class="font-mono text-white break-all">${escapeHtml(file.name)}</span>`, size: formatBytes(file.size) })}</p>`,
+    input: { label: t("app.import.nameLabel"), value: "" },
+    actions: [{ id: "import", label: t("app.import.action"), style: "primary", default: true }]
+  });
+  if (action !== "import") return;
+
+  const box = document.getElementById("import-progress");
+  const show = (label, pct, step) => {
+    box.classList.remove("hidden");
+    box.querySelector('[data-role="label"]').textContent = label;
+    box.querySelector('[data-role="bar"]').style.width = `${pct}%`;
+    box.querySelector('[data-role="step"]').textContent = step || "";
+    lucide.createIcons();
+  };
+  const job = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+  show(t("app.import.uploading", { pct: 0 }), 0);
+
+  let poller = null;
+  const form = new FormData();
+  form.append("file", file);
+  form.append("name", (value || "").trim());
+  form.append("job", job);
+  try {
+    const data = await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/environments/import");
+      xhr.setRequestHeader("X-Studio-Lang", currentLang);
+      xhr.upload.onprogress = ev => {
+        if (ev.lengthComputable) {
+          const pct = Math.round((ev.loaded / ev.total) * 100);
+          show(t("app.import.uploading", { pct }), pct);
+        }
+      };
+      xhr.upload.onload = () => {
+        show(t("app.import.restoring"), 100);
+        poller = setInterval(async () => {
+          try {
+            const p = await fetchProgress(`import-${job}`);
+            if (p) show(p.label, Math.round((p.step / p.total) * 100), `${p.step}/${p.total}`);
+          } catch (_) { /* transient */ }
+        }, PROGRESS_POLL_MS);
+      };
+      xhr.onload = () => {
+        try { resolve(JSON.parse(xhr.responseText)); } catch (e) { reject(new Error(`HTTP ${xhr.status}`)); }
+      };
+      xhr.onerror = () => reject(new Error(t("app.import.uploadFailed")));
+      xhr.send(form);
+    });
+    if (data.success && data.environment) {
+      showAlert("success", t("app.import.done", { name: data.environment.name }));
+    } else {
+      showAlert("error", data.message);
+    }
+  } catch (err) {
+    showAlert("error", t("app.common.networkError", { error: err.message }));
+  } finally {
+    if (poller) clearInterval(poller);
+    box.classList.add("hidden");
     lastEnvSnapshot = "";
     await loadEnvironments();
   }

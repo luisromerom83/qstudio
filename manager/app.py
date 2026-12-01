@@ -428,6 +428,61 @@ def list_inspire_versions():
 def activation_progress(env_id):
     return jsonify({"success": True, "progress": env_service.get_progress(env_id)})
 
+@app.route("/api/environments/<env_id>/export", methods=["POST"])
+def export_environment(env_id):
+    ok, msg, info = env_service.export_environment(env_id)
+    return jsonify({"success": ok, "message": msg, "export": info}), (200 if ok else 400)
+
+@app.route("/api/exports/<token>", methods=["GET"])
+def download_export(token):
+    path = env_service.export_path(token)
+    if not path:
+        return jsonify({"success": False, "message": "El paquete ya no está disponible: expórtalo de nuevo"}), 404
+    name = re.sub(r"[^A-Za-z0-9_.-]+", "-", request.args.get("name", "") or "ambiente.zip")
+    name = name if name.endswith(".zip") else f"{name}.zip"
+
+    def stream():
+        # The package (it can weigh gigabytes) is removed once it was sent whole; an interrupted download
+        # can be retried, and packages nobody took are cleared after a day
+        sent_all = False
+        try:
+            with open(path, "rb") as f:
+                while True:
+                    chunk = f.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    yield chunk
+            sent_all = True
+        finally:
+            if sent_all and os.path.exists(path):
+                os.remove(path)
+
+    return Response(stream(), mimetype="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="{name}"',
+        "Content-Length": str(os.path.getsize(path)),
+        "Cache-Control": "no-store",
+    })
+
+@app.route("/api/environments/import", methods=["POST"])
+def import_environment():
+    upload = request.files.get("file")
+    if not upload:
+        return jsonify({"success": False, "message": "El archivo no es un paquete de ambiente válido"}), 400
+    import tempfile
+    fd, path = tempfile.mkstemp(suffix=".zip")
+    os.close(fd)
+    try:
+        upload.save(path)
+        ok, msg, env = env_service.import_environment(path, request.form.get("name", ""), request.form.get("job", ""))
+    finally:
+        os.remove(path)
+    return jsonify({"success": ok, "message": msg, "environment": env}), (200 if ok else 400)
+
+@app.route("/api/environments/<env_id>/clone", methods=["POST"])
+def clone_environment(env_id):
+    ok, msg, env = env_service.clone_environment(env_id, request.json or {})
+    return jsonify({"success": ok, "message": msg, "environment": env}), (200 if ok else 400)
+
 @app.route("/api/environments/<env_id>/stop", methods=["POST"])
 def stop_demo(env_id):
     ok, msg = env_service.stop_demo(env_id)

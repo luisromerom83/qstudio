@@ -125,6 +125,24 @@
 </ul>
 <p><strong>Cambiar un ambiente</strong></p>
 <p>En <strong>Servicios y logs</strong>, elige el ambiente y pulsa <strong>Configurar servicios</strong>. Tiene las mismas pestañas que la creación; al pulsar <strong>Guardar cambios</strong> el Studio actualiza los contenedores.</p>
+<p><strong>Clonar un ambiente</strong></p>
+<p>En la tarjeta del ambiente pulsa <strong>Clonar ambiente</strong> (ícono de copiar) y escribe el nombre del clon. El Studio crea un ambiente nuevo con las mismas opciones, marca, guion y diseño, y copia todos sus datos: Postgres (Scaler, ICM e Interactive), archivos de Interactive, carpetas de Scaler, Demo Mode y casos de uso.</p>
+<ul>
+<li>Si el ambiente está corriendo, se detiene mientras se copian sus datos y después se inicia de nuevo.</li>
+<li>El clon tiene sus propios puertos y volúmenes de Docker, aunque el original use carpetas propias en el equipo.</li>
+<li>El clon ya queda inicializado: al activarlo arranca con los datos copiados.</li>
+<li>Las direcciones con puertos guardadas dentro de los datos (por ejemplo en Scaler o Interactive) siguen apuntando al original: revísalas.</li>
+</ul>
+<p><strong>Llevar un ambiente a otro equipo</strong></p>
+<ol>
+<li>En la tarjeta del ambiente pulsa <strong>Exportar ambiente</strong> (ícono de descarga). El Studio genera un <code>.zip</code> con las opciones, marca, guion, diseño y todos los datos del ambiente, y lo descarga en tu navegador. Si el ambiente está corriendo, se detiene mientras se empacan sus datos y después se inicia de nuevo.</li>
+<li>En el otro equipo, en <strong>Catálogo</strong> pulsa <strong>Importar ambiente</strong>, elige el <code>.zip</code> y, si quieres, un nombre nuevo. El ambiente se crea con sus propios puertos y queda listo para activarse.</li>
+</ol>
+<ul>
+<li>El <code>.zip</code> no incluye tus credenciales de Azure: cada equipo usa las suyas.</li>
+<li>Pesa aproximadamente lo mismo que los datos del ambiente (las bases de datos de Inspire casi no se comprimen); revisa el espacio libre en ambos equipos.</li>
+<li>El otro equipo descarga las imágenes de Inspire de la versión del ambiente al activarlo.</li>
+</ul>
 <p><strong>Eliminar un ambiente</strong></p>
 <p>Pulsa <strong>Eliminar ambiente</strong> y elige:</p>
 <ul>

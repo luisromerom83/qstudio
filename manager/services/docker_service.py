@@ -71,6 +71,47 @@ class DockerService:
             return -1, "", str(e)
 
     @classmethod
+    def _wrap(cls, cmd: str) -> List[str]:
+        return ["sg", "docker", "-c", cmd] if cls._needs_sg() else ["bash", "-c", cmd]
+
+    @classmethod
+    def run_to_file(cls, cmd: str, path: str, timeout: int = 3600) -> Tuple[bool, str]:
+        """Runs a command and writes its binary output to `path` (e.g. a tar of a volume)."""
+        import tempfile
+        try:
+            with open(path, "wb") as out, tempfile.TemporaryFile() as err:
+                proc = subprocess.run(cls._wrap(cmd), stdout=out, stderr=err, timeout=timeout)
+                err.seek(0)
+                return proc.returncode == 0, err.read().decode("utf-8", "replace").strip()
+        except subprocess.TimeoutExpired:
+            return False, "Comando excedió el tiempo límite (timeout)"
+        except Exception as e:
+            return False, str(e)
+
+    @classmethod
+    def run_with_input(cls, cmd: str, stream, timeout: int = 3600) -> Tuple[bool, str]:
+        """Runs a command feeding it a binary stream on stdin (e.g. a tar to unpack into a volume)."""
+        import tempfile
+        import shutil
+        try:
+            with tempfile.TemporaryFile() as err:
+                proc = subprocess.Popen(cls._wrap(cmd), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=err)
+                try:
+                    shutil.copyfileobj(stream, proc.stdin, 1024 * 1024)
+                except BrokenPipeError:
+                    pass
+                finally:
+                    proc.stdin.close()
+                code = proc.wait(timeout=timeout)
+                err.seek(0)
+                return code == 0, err.read().decode("utf-8", "replace").strip()
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            return False, "Comando excedió el tiempo límite (timeout)"
+        except Exception as e:
+            return False, str(e)
+
+    @classmethod
     def run_streaming(cls, cmd: str, on_line, timeout: int = 600, cwd: Optional[str] = None) -> Tuple[int, str]:
         """Like _run_cmd, but hands every output line (stdout and stderr together) to on_line as it comes,
         for progress shown while it runs. Returns the exit code and the whole output."""

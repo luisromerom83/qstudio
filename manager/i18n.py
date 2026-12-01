@@ -285,6 +285,69 @@ CATALOG: Dict[str, Dict[str, str]] = {
         "en-US": "The Interactive allowed folder must look like icm://Interactive/<folder>",
         "pt-BR": "A pasta permitida do Interactive deve ter o formato icm://Interactive/<pasta>",
     },
+    "El ambiente está ocupado: espera a que termine la operación en curso": {
+        "en-US": "The environment is busy: wait until the current operation finishes",
+        "pt-BR": "O ambiente está ocupado: aguarde a operação em andamento terminar",
+    },
+    "Ambiente clonado": {
+        "en-US": "Environment cloned",
+        "pt-BR": "Ambiente clonado",
+    },
+    "No se pudo detener el ambiente original: {detail}": {
+        "en-US": "Couldn't stop the source environment: {detail}",
+        "pt-BR": "Não foi possível parar o ambiente original: {detail}",
+    },
+    "No se pudo copiar el volumen {volume}: {detail}": {
+        "en-US": "Couldn't copy the {volume} volume: {detail}",
+        "pt-BR": "Não foi possível copiar o volume {volume}: {detail}",
+    },
+    "Copiando la configuración": {
+        "en-US": "Copying the settings",
+        "pt-BR": "Copiando as configurações",
+    },
+    "Deteniendo el ambiente original para copiar sus datos": {
+        "en-US": "Stopping the source environment to copy its data",
+        "pt-BR": "Parando o ambiente original para copiar seus dados",
+    },
+    "Copiando datos: {volume}": {
+        "en-US": "Copying data: {volume}",
+        "pt-BR": "Copiando dados: {volume}",
+    },
+    "Iniciando de nuevo el ambiente original": {
+        "en-US": "Starting the source environment again",
+        "pt-BR": "Iniciando novamente o ambiente original",
+    },
+    "Ambiente exportado": {"en-US": "Environment exported", "pt-BR": "Ambiente exportado"},
+    "Ambiente importado": {"en-US": "Environment imported", "pt-BR": "Ambiente importado"},
+    "El archivo no es un paquete de ambiente válido": {
+        "en-US": "The file isn't a valid environment package",
+        "pt-BR": "O arquivo não é um pacote de ambiente válido",
+    },
+    "El paquete ya no está disponible: expórtalo de nuevo": {
+        "en-US": "The package is no longer available: export it again",
+        "pt-BR": "O pacote não está mais disponível: exporte-o novamente",
+    },
+    "No se pudo detener el ambiente: {detail}": {
+        "en-US": "Couldn't stop the environment: {detail}",
+        "pt-BR": "Não foi possível parar o ambiente: {detail}",
+    },
+    "No se pudo empacar el volumen {volume}: {detail}": {
+        "en-US": "Couldn't pack the {volume} volume: {detail}",
+        "pt-BR": "Não foi possível empacotar o volume {volume}: {detail}",
+    },
+    "No se pudo restaurar el volumen {volume}: {detail}": {
+        "en-US": "Couldn't restore the {volume} volume: {detail}",
+        "pt-BR": "Não foi possível restaurar o volume {volume}: {detail}",
+    },
+    "Preparando el paquete": {"en-US": "Preparing the package", "pt-BR": "Preparando o pacote"},
+    "Deteniendo el ambiente para leer sus datos": {
+        "en-US": "Stopping the environment to read its data",
+        "pt-BR": "Parando o ambiente para ler seus dados",
+    },
+    "Empacando datos: {volume}": {"en-US": "Packing data: {volume}", "pt-BR": "Empacotando dados: {volume}"},
+    "Iniciando de nuevo el ambiente": {"en-US": "Starting the environment again", "pt-BR": "Iniciando novamente o ambiente"},
+    "Creando el ambiente": {"en-US": "Creating the environment", "pt-BR": "Criando o ambiente"},
+    "Restaurando datos: {volume}": {"en-US": "Restoring data: {volume}", "pt-BR": "Restaurando dados: {volume}"},
     "El Studio no está corriendo en un contenedor: actualízalo con docker compose pull": {
         "en-US": "The Studio isn't running in a container: update it with docker compose pull",
         "pt-BR": "O Studio não está rodando em um contêiner: atualize-o com docker compose pull",

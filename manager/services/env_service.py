@@ -1379,6 +1379,310 @@ class EnvService:
         self._save_environments(envs)
         return True, "Ambiente creado exitosamente", new_env
 
+    # Options a clone takes from its source. Folders on this computer (storage path, Scaler and demo mode folders)
+    # are not shared: the clone keeps its data in its own Docker volumes, with a copy of the source's content.
+    CLONE_FIELDS = ("vertical", "vertical_id", "description", "version", "enable_interactive", "enable_scaler",
+                    "interactive_allowed_dir", "enable_kafka", "use_cases", "enable_ftp", "demo_mode")
+
+    @staticmethod
+    def _volume_exists(name: str) -> bool:
+        code, _, _ = DockerService._run_cmd(f"docker volume inspect {shlex.quote(name)}", timeout=15)
+        return code == 0
+
+    def clone_environment(self, env_id: str, data: Dict[str, Any]) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+        """Creates a new environment with the options and data of `env_id`: its settings, branding, demo script and
+        services layout, and a copy of each of its Docker volumes (Postgres, ICM, Interactive files, Scaler folders...).
+        A running source is stopped while its volumes are copied, so the databases are consistent, and started again."""
+        src = self.get_environment(env_id)
+        if not src:
+            return False, "Ambiente no encontrado", None
+        name = str(data.get("name") or "").strip()
+        if not name:
+            return False, "El nombre del ambiente es obligatorio", None
+        if self.get_progress(env_id):
+            return False, "El ambiente está ocupado: espera a que termine la operación en curso", None
+
+        payload = {k: src[k] for k in self.CLONE_FIELDS if k in src}
+        payload["name"] = name
+        ok, msg, new_env = self.create_environment(payload)
+        if not ok:
+            return False, msg, None
+        new_id, new_project = new_env["id"], new_env["project_name"]
+
+        # Volumes to copy: the ones the clone declares, plus the use cases data when it has use cases
+        pairs = [(key, src.get("volumes", {}).get(key), vol) for key, vol in new_env["volumes"].items()]
+        if new_env.get("use_cases"):
+            pairs.append(("usecasesdata", f"{src['project_name']}_usecasesdata_{env_id}", f"{new_project}_usecasesdata_{new_id}"))
+        pairs = [(k, s, t) for k, s, t in pairs if s and self._volume_exists(s)]
+
+        was_running = src.get("status") in ("running", "partial")
+        total = 2 + len(pairs) + (1 if was_running else 0)
+        step = 0
+
+        def progress(label: str) -> None:
+            nonlocal step
+            step += 1
+            self._set_progress(env_id, step, total, label)
+
+        failure = ""
+        try:
+            progress("Copiando la configuración")
+            src_dir, new_dir = os.path.dirname(src["compose_file"]), os.path.dirname(new_env["compose_file"])
+            if os.path.exists(self._branding_file(src_dir)):
+                shutil.copy2(self._branding_file(src_dir), self._branding_file(new_dir))
+            if os.path.isdir(os.path.join(src_dir, "demo-mode")):
+                shutil.rmtree(os.path.join(new_dir, "demo-mode"), ignore_errors=True)
+                shutil.copytree(os.path.join(src_dir, "demo-mode"), os.path.join(new_dir, "demo-mode"))
+
+            if was_running:
+                progress("Deteniendo el ambiente original para copiar sus datos")
+                ok, out = DockerService.compose_stop(src["compose_file"], src["project_name"])
+                if not ok:
+                    raise RuntimeError(f"No se pudo detener el ambiente original: {out}")
+
+            for key, source, target in pairs:
+                progress(f"Copiando datos: {key}")
+                # Labelled as the clone's compose volume, so compose adopts it instead of warning it exists
+                DockerService._run_cmd(
+                    f"docker volume create --label com.docker.compose.project={shlex.quote(new_project)} "
+                    f"--label com.docker.compose.volume={shlex.quote(f'{key}_{new_id}')} {shlex.quote(target)}", timeout=30)
+                code, out, err = DockerService._run_cmd(
+                    f"docker run --rm --security-opt label=disable -v {shlex.quote(source + ':/from:ro')} -v {shlex.quote(target + ':/to')} "
+                    f"alpine sh -c 'cp -a /from/. /to/'", timeout=3600)
+                if code != 0:
+                    raise RuntimeError(f"No se pudo copiar el volumen {key}: {err or out}")
+        except Exception as e:
+            failure = str(e)
+        finally:
+            if was_running:
+                self._set_progress(env_id, total, total, "Iniciando de nuevo el ambiente original")
+                DockerService.compose_up(src["compose_file"], src["env_file"], src["project_name"])
+            with self._progress_lock:
+                self._progress.pop(env_id, None)
+
+        if failure:
+            self.delete_environment(new_id, remove_volumes=True)
+            return False, failure, None
+
+        envs = self.list_environments()
+        target_env = next((e for e in envs if e["id"] == new_id), None)
+        if target_env:
+            # The copied databases are already prepared: activating the clone must not initialize it again
+            target_env["initialized"] = True
+            for key in ("script", "layout"):
+                if key in src:
+                    target_env[key] = src[key]
+            self._save_environments(envs)
+        return True, "Ambiente clonado", target_env
+
+    # ------------------------------------------------------------------ export / import to another computer
+    EXPORT_FORMAT = "inspire-flex-studio-environment"
+    EXPORT_VOLUME_KEYS = ("pgdata", "icmdata", "filestore", "demomode", "sharedfolder", "jobsdir", "ftpdata", "usecasesdata")
+
+    def _source_volumes(self, env: Dict[str, Any]) -> List[Tuple[str, str]]:
+        """(key, Docker volume) of each data volume of `env` that exists, the use cases data included."""
+        vols = dict(env.get("volumes") or {})
+        if env.get("use_cases"):
+            vols["usecasesdata"] = f"{env['project_name']}_usecasesdata_{env['id']}"
+        return [(k, v) for k, v in vols.items() if k in self.EXPORT_VOLUME_KEYS and v and self._volume_exists(v)]
+
+    def _create_compose_volume(self, env: Dict[str, Any], key: str, name: str) -> None:
+        # Labelled as the environment's compose volume, so compose adopts it instead of warning it exists
+        DockerService._run_cmd(
+            f"docker volume create --label com.docker.compose.project={shlex.quote(env['project_name'])} "
+            f"--label com.docker.compose.volume={shlex.quote(key + '_' + env['id'])} {shlex.quote(name)}", timeout=30)
+
+    @staticmethod
+    def _exports_dir() -> str:
+        import tempfile
+        path = os.path.join(tempfile.gettempdir(), "studio-exports")
+        os.makedirs(path, exist_ok=True)
+        # Packages nobody downloaded are not kept for more than a day
+        for name in os.listdir(path):
+            full = os.path.join(path, name)
+            try:
+                if time.time() - os.path.getmtime(full) > 86400:
+                    os.remove(full)
+            except OSError:
+                pass
+        return path
+
+    def export_path(self, token: str) -> Optional[str]:
+        if not re.fullmatch(r"[0-9a-f]{32}", token or ""):
+            return None
+        path = os.path.join(self._exports_dir(), f"{token}.zip")
+        return path if os.path.isfile(path) else None
+
+    def export_environment(self, env_id: str) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+        """Packs an environment into a zip another Studio can import: manifest.json (options, demo script, services
+        layout), branding.json, demo-mode/ and volumes/<key>.tar.gz. Azure credentials are not included.
+        A running environment is stopped while its volumes are read, so the databases are consistent."""
+        import uuid
+        import zipfile
+        env = self.get_environment(env_id)
+        if not env:
+            return False, "Ambiente no encontrado", None
+        if self.get_progress(env_id):
+            return False, "El ambiente está ocupado: espera a que termine la operación en curso", None
+
+        volumes = self._source_volumes(env)
+        was_running = env.get("status") in ("running", "partial")
+        total = 2 + len(volumes) + (1 if was_running else 0)
+        step = 0
+
+        def progress(label: str) -> None:
+            nonlocal step
+            step += 1
+            self._set_progress(env_id, step, total, label)
+
+        token = uuid.uuid4().hex
+        out_dir = self._exports_dir()
+        zip_path = os.path.join(out_dir, f"{token}.zip")
+        failure = ""
+        try:
+            progress("Preparando el paquete")
+            env_dir = os.path.dirname(env["compose_file"])
+            manifest = {
+                "format": self.EXPORT_FORMAT, "format_version": 1,
+                "exported_at": datetime.now().isoformat(timespec="seconds"),
+                "environment": {k: env[k] for k in ("name",) + self.CLONE_FIELDS + ("script", "layout") if k in env},
+                "volumes": [k for k, _ in volumes],
+            }
+            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+                zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
+                if os.path.exists(self._branding_file(env_dir)):
+                    zf.write(self._branding_file(env_dir), "branding.json")
+                demo_dir = os.path.join(env_dir, "demo-mode")
+                for root, _, files in os.walk(demo_dir):
+                    for f in files:
+                        full = os.path.join(root, f)
+                        zf.write(full, "demo-mode/" + os.path.relpath(full, demo_dir).replace(os.sep, "/"))
+
+                if was_running:
+                    progress("Deteniendo el ambiente para leer sus datos")
+                    ok, out = DockerService.compose_stop(env["compose_file"], env["project_name"])
+                    if not ok:
+                        raise RuntimeError(f"No se pudo detener el ambiente: {out}")
+
+                for key, vol in volumes:
+                    progress(f"Empacando datos: {key}")
+                    part = os.path.join(out_dir, f"{token}-{key}.tar.gz")
+                    try:
+                        ok, err = DockerService.run_to_file(
+                            f"docker run --rm --security-opt label=disable -v {shlex.quote(vol + ':/from:ro')} "
+                            f"alpine tar -C /from -czf - .", part)
+                        if not ok:
+                            raise RuntimeError(f"No se pudo empacar el volumen {key}: {err}")
+                        # Already compressed: stored as is
+                        zf.write(part, f"volumes/{key}.tar.gz", compress_type=zipfile.ZIP_STORED)
+                    finally:
+                        if os.path.exists(part):
+                            os.remove(part)
+        except Exception as e:
+            failure = str(e)
+        finally:
+            if was_running:
+                self._set_progress(env_id, total, total, "Iniciando de nuevo el ambiente")
+                DockerService.compose_up(env["compose_file"], env["env_file"], env["project_name"])
+            with self._progress_lock:
+                self._progress.pop(env_id, None)
+
+        if failure:
+            if os.path.exists(zip_path):
+                os.remove(zip_path)
+            return False, failure, None
+        safe = re.sub(r"[^A-Za-z0-9_-]+", "-", env["name"]).strip("-") or env_id
+        return True, "Ambiente exportado", {
+            "token": token, "size": os.path.getsize(zip_path),
+            "filename": f"{safe}-{datetime.now().strftime('%Y%m%d-%H%M')}.zip",
+        }
+
+    def import_environment(self, zip_path: str, name: str = "", job: str = "") -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+        """Creates an environment from a zip made by export_environment, with its own ports and Docker volumes."""
+        import zipfile
+        key = f"import-{job}" if re.fullmatch(r"[A-Za-z0-9]{6,40}", job or "") else "import"
+        try:
+            zf = zipfile.ZipFile(zip_path)
+        except (zipfile.BadZipFile, OSError):
+            return False, "El archivo no es un paquete de ambiente válido", None
+        with zf:
+            try:
+                manifest = json.loads(zf.read("manifest.json"))
+            except (KeyError, ValueError):
+                return False, "El archivo no es un paquete de ambiente válido", None
+            if manifest.get("format") != self.EXPORT_FORMAT or not isinstance(manifest.get("environment"), dict):
+                return False, "El archivo no es un paquete de ambiente válido", None
+            src = manifest["environment"]
+            members = set(zf.namelist())
+            volumes = [k for k in manifest.get("volumes") or []
+                       if k in self.EXPORT_VOLUME_KEYS and f"volumes/{k}.tar.gz" in members]
+
+            payload = {k: src[k] for k in self.CLONE_FIELDS if k in src}
+            payload["name"] = (name or "").strip() or str(src.get("name") or "").strip()
+            total = 2 + len(volumes)
+            self._set_progress(key, 1, total, "Creando el ambiente")
+            ok, msg, new_env = self.create_environment(payload)
+            if not ok:
+                with self._progress_lock:
+                    self._progress.pop(key, None)
+                return False, msg, None
+
+            new_dir = os.path.dirname(new_env["compose_file"])
+            failure = ""
+            try:
+                if "branding.json" in members:
+                    with open(self._branding_file(new_dir), "wb") as f:
+                        f.write(zf.read("branding.json"))
+                demo_files = [m for m in members if m.startswith("demo-mode/") and not m.endswith("/")]
+                if demo_files:
+                    demo_dir = os.path.join(new_dir, "demo-mode")
+                    shutil.rmtree(demo_dir, ignore_errors=True)
+                    for m in demo_files:
+                        rel = os.path.normpath(m[len("demo-mode/"):])
+                        if rel.startswith("..") or os.path.isabs(rel):
+                            continue
+                        dest = os.path.join(demo_dir, rel)
+                        os.makedirs(os.path.dirname(dest), exist_ok=True)
+                        with open(dest, "wb") as f:
+                            f.write(zf.read(m))
+
+                vol_names = dict(new_env["volumes"])
+                vol_names["usecasesdata"] = f"{new_env['project_name']}_usecasesdata_{new_env['id']}"
+                for i, k in enumerate(volumes):
+                    self._set_progress(key, 2 + i, total, f"Restaurando datos: {k}")
+                    target = vol_names.get(k)
+                    if not target:
+                        continue
+                    self._create_compose_volume(new_env, k, target)
+                    with zf.open(f"volumes/{k}.tar.gz") as stream:
+                        ok, err = DockerService.run_with_input(
+                            f"docker run --rm -i --security-opt label=disable -v {shlex.quote(target + ':/to')} "
+                            f"alpine tar -C /to -xzf -", stream)
+                    if not ok:
+                        raise RuntimeError(f"No se pudo restaurar el volumen {k}: {err}")
+            except Exception as e:
+                failure = str(e)
+            finally:
+                with self._progress_lock:
+                    self._progress.pop(key, None)
+
+        if failure:
+            self.delete_environment(new_env["id"], remove_volumes=True)
+            return False, failure, None
+
+        envs = self.list_environments()
+        target_env = next((e for e in envs if e["id"] == new_env["id"]), None)
+        if target_env:
+            # With its databases restored the environment is already prepared; an empty one still needs it
+            target_env["initialized"] = "pgdata" in volumes
+            self._save_environments(envs)
+        # Through their own validation: the package comes from another computer
+        if isinstance(src.get("script"), dict):
+            self.save_script(new_env["id"], src["script"])
+        if isinstance(src.get("layout"), dict):
+            self.save_layout(new_env["id"], src["layout"])
+        return True, "Ambiente importado", self.get_environment(new_env["id"])
+
     def save_script(self, env_id: str, script: Any) -> Tuple[bool, str]:
         """Demo script of an environment: {steps: [{text, link}], users: [{label, username, password}]}.
         link is "case:<use case id>" (opens that use case) or an http(s) address; empty for none."""
