@@ -1,0 +1,67 @@
+# ==============================================================================
+# Demo & PoC Studio - Docker Desktop on Windows (PowerShell or CMD, WSL not needed)
+# ==============================================================================
+# Use it to install the Studio, or to update a Studio that does not have the
+# "Update" button yet (versions before 1.3.0). Later updates are done from
+# Settings > General > Studio version.
+#
+# 1) If a Studio container already exists, check what it has mounted
+#    (change PresalesStudio to the name of your container):
+#
+#      docker inspect PresalesStudio --format "{{range .Mounts}}{{.Name}} -> {{.Destination}}{{println}}{{end}}"
+#
+#    - If /app/manager/data does NOT appear, back up your settings first:
+#        docker cp PresalesStudio:/app/manager/data .\studio-data
+#    - If it appears with a volume name other than studio_data (or another
+#      volume for /app/manager/environments or /root/.docker), put those names
+#      in the "volumes:" section at the end of this file so they are reused.
+#
+# 2) Remove the old container. Your volumes and environments are not deleted:
+#
+#      docker rm -f PresalesStudio
+#
+# 3) In the folder of this file:
+#
+#      docker compose -f docker-compose.windows.yml pull
+#      docker compose -f docker-compose.windows.yml up -d
+#
+#    Note: it is "docker compose" (with a space). "docker-compose" is the old
+#    version and Docker Desktop no longer includes it.
+#
+# 4) Check that the Studio can reach Docker (it must print a version):
+#
+#      docker exec PresalesStudio docker info --format "{{.ServerVersion}}"
+#
+# 5) If you made a backup in step 1, restore it and restart:
+#
+#      docker cp .\studio-data\. PresalesStudio:/app/manager/data
+#      docker restart PresalesStudio
+#
+# Open: http://localhost:8090
+# ==============================================================================
+services:
+  studio-manager:
+    image: luisromerom/inspire-flex-demo-studio:latest
+    container_name: PresalesStudio
+    restart: unless-stopped
+    ports:
+      # This computer only: the console has no password and keeps credentials (Azure, license)
+      - "127.0.0.1:8090:8090"
+    environment:
+      # Initial language: es-MX, en-US or pt-BR (empty = browser language)
+      - STUDIO_LANG=es-MX
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock      # required: lets the Studio control Docker
+      - studio_data:/app/manager/data                  # settings, credentials and environment list
+      - studio_environments:/app/manager/environments  # compose and .env of each environment
+      - studio_docker_config:/root/.docker             # Azure (ACR) session
+
+volumes:
+  studio_data:
+    name: studio_data
+  studio_environments:
+    name: studio_environments
+  studio_docker_config:
+    name: studio_docker_config

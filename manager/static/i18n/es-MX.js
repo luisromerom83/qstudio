@@ -210,6 +210,7 @@ window.I18N_MESSAGES["es-MX"] = {
   "app.onboarding.saved": "Credenciales configuradas exitosamente.",
   "app.onboarding.validating": "Validando credenciales con Azure Container Registry...",
   "app.progress.firstRunHint": "La primera activación puede tardar varios minutos.",
+  "app.progress.downloadHint": "Se están descargando las imágenes de Quadient (varios GB). Puede tardar varios minutos según tu conexión; si tu red es lenta, puedes intentarlo más tarde.",
   "app.progress.preparing": "Preparando activación",
   "app.resources.checking": "Revisando memoria y disco…",
   "app.resources.title": "Recursos insuficientes",

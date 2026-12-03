@@ -1449,8 +1449,15 @@ function progressBlock(envId, busy) {
       <div class="mt-2 h-1 rounded-full bg-slate-800 overflow-hidden">
         <div data-role="bar" class="h-full bg-brand-600 transition-all duration-500" style="width:${pct}%"></div>
       </div>
-      <p class="mt-2 text-[11px] text-slate-500">${t(busy.kind === "clone" ? "app.clone.hint" : busy.kind === "export" ? "app.export.hint" : "app.progress.firstRunHint")}</p>
+      <p data-role="hint" class="mt-2 text-[11px] ${busy.downloading ? "text-amber-300" : "text-slate-500"}">${t(progressHintKey(busy))}</p>
     </div>`;
+}
+
+// The hint under an environment's progress; a download depends on the connection, so it says so
+function progressHintKey(busy) {
+  if (busy.kind === "clone") return "app.clone.hint";
+  if (busy.kind === "export") return "app.export.hint";
+  return busy.downloading ? "app.progress.downloadHint" : "app.progress.firstRunHint";
 }
 
 function updateProgressUI(envId) {
@@ -1462,6 +1469,10 @@ function updateProgressUI(envId) {
   box.querySelector('[data-role="label"]').textContent = busy.label || "";
   box.querySelector('[data-role="step"]').textContent = `${busy.step || 0}/${total}`;
   box.querySelector('[data-role="bar"]').style.width = `${Math.round(((busy.step || 0) / total) * 100)}%`;
+  const hint = box.querySelector('[data-role="hint"]');
+  hint.textContent = t(progressHintKey(busy));
+  hint.classList.toggle("text-amber-300", Boolean(busy.downloading));
+  hint.classList.toggle("text-slate-500", !busy.downloading);
 }
 
 function iconButton(icon, label, onclick, { danger = false, disabled = false } = {}) {
@@ -1713,7 +1724,7 @@ async function activateDemo(envId, exclusive = true, { restart = false } = {}) {
     try {
       const progress = await fetchProgress(envId);
       if (progress && busyEnvs.has(envId)) {
-        Object.assign(busyEnvs.get(envId), progress);
+        Object.assign(busyEnvs.get(envId), { downloading: false }, progress);
         updateProgressUI(envId);
       }
     } catch (_) { /* transient; next tick retries */ }
@@ -2932,6 +2943,7 @@ function renderServicesBusy() {
         <span class="font-mono text-slate-500 whitespace-nowrap">${busy.step || 0}/${total}</span>
       </div>
       <div class="mt-2 h-1.5 rounded-full bg-slate-800 overflow-hidden"><div class="h-full bg-sky-500 transition-all" style="width:${pct}%"></div></div>
+      ${busy.downloading ? `<p class="mt-2 text-[11px] text-amber-300">${t("app.progress.downloadHint")}</p>` : ""}
     </div>`;
   }
   lucide.createIcons();

@@ -997,12 +997,49 @@ class EnvService:
             p = self._progress.get(env_id)
             return {**p, "log": list(p["log"])} if p and p.get("log") else (dict(p) if p else None)
 
-    def _set_progress(self, env_id: str, step: int, total: int, label: str, restarting: bool = False):
-        """restarting marks a step that restarts a container, which the Studio highlights so people know to wait."""
+    def _set_progress(self, env_id: str, step: int, total: int, label: str, restarting: bool = False,
+                      downloading: bool = False):
+        """restarting marks a step that restarts a container, which the Studio highlights so people know to wait;
+        downloading marks an image download, for which the Studio warns that it depends on the connection."""
         with self._progress_lock:
             log = (self._progress.get(env_id) or {}).get("log")
             self._progress[env_id] = {"step": step, "total": total, "label": label, **({"log": log} if log else {}),
-                                      **({"restarting": True} if restarting else {})}
+                                      **({"restarting": True} if restarting else {}),
+                                      **({"downloading": True} if downloading else {})}
+
+    def _progress_logger(self, env_id: str):
+        """on_line for DockerService.run_streaming: keeps the last output lines in the progress."""
+        def on_line(line: str) -> None:
+            with self._progress_lock:
+                progress = self._progress.get(env_id)
+                if progress is not None:
+                    progress["log"] = (progress.get("log") or [])[-11:] + [line[:200]]
+        return on_line
+
+    def _compose_base(self, target: Dict[str, Any]) -> str:
+        return (f"docker compose -f {shlex.quote(target['compose_file'])} -p {shlex.quote(target['project_name'])} "
+                f"--env-file {shlex.quote(target['env_file'])}")
+
+    def _missing_images(self, target: Dict[str, Any]) -> List[str]:
+        """Registry images of the environment that this computer does not have yet (built ones are left out)."""
+        cwd = os.path.dirname(os.path.abspath(target["compose_file"]))
+        code, out, _ = DockerService._run_cmd(f"{self._compose_base(target)} config --format json", timeout=60, cwd=cwd)
+        if code != 0:
+            return []
+        try:
+            services = (json.loads(out).get("services") or {}).values()
+        except (ValueError, AttributeError):
+            return []
+        images = sorted({s["image"] for s in services if isinstance(s, dict) and s.get("image") and not s.get("build")})
+        return [img for img in images
+                if DockerService._run_cmd(f"docker image inspect {shlex.quote(img)}", timeout=30)[0] != 0]
+
+    def _pull_images(self, env_id: str, target: Dict[str, Any]) -> Tuple[bool, str]:
+        """Downloads the environment's images, with their output in the progress; no short limit, they weigh GBs."""
+        cmd = f"docker compose --progress plain {self._compose_base(target)[len('docker compose '):]} pull --ignore-buildable"
+        code, out = DockerService.run_streaming(cmd, self._progress_logger(env_id), timeout=3600,
+                                                cwd=os.path.dirname(os.path.abspath(target["compose_file"])))
+        return code == 0, out
 
     def _ensure_default_env(self):
         """Deprecated: environments are now created explicitly by the user."""
@@ -2037,16 +2074,8 @@ class EnvService:
 
     def _compose_up_logged(self, env_id: str, target: Dict[str, Any]) -> Tuple[bool, str]:
         """docker compose up -d for the whole environment, keeping its last output lines in the progress."""
-        cmd = (f"docker compose --progress plain -f {shlex.quote(target['compose_file'])} -p {shlex.quote(target['project_name'])} "
-               f"--env-file {shlex.quote(target['env_file'])} up -d --remove-orphans")
-
-        def on_line(line: str) -> None:
-            with self._progress_lock:
-                progress = self._progress.get(env_id)
-                if progress is not None:
-                    progress["log"] = (progress.get("log") or [])[-11:] + [line[:200]]
-
-        code, out = DockerService.run_streaming(cmd, on_line, timeout=900, cwd=os.path.dirname(os.path.abspath(target["compose_file"])))
+        cmd = f"docker compose --progress plain {self._compose_base(target)[len('docker compose '):]} up -d --remove-orphans"
+        code, out = DockerService.run_streaming(cmd, self._progress_logger(env_id), timeout=900, cwd=os.path.dirname(os.path.abspath(target["compose_file"])))
         return code == 0, out
 
     @staticmethod
@@ -2522,10 +2551,26 @@ class EnvService:
         if not ok_login:
             return False, f"Fallo al autenticar Docker con Azure Container Registry: {msg_login}"
 
-        # Steps: stop others, [5 init steps], start services
+        # An upgraded manager starts the environment with its current template (new mounts, variables, services);
+        # rendering also writes use-cases.env, which picks up settings made after the environment was created
+        self._rewrite_compose(target)
+
+        # Steps: [download images], stop others, [5 init steps], start services
         needs_init = not target.get("initialized")
-        total = 2 + (5 if needs_init else 0)
-        self._set_progress(env_id, 1, total, "Liberando recursos de otras demos" if exclusive else "Preparando activación")
+        self._set_progress(env_id, 0, 1, "Revisando las imágenes del ambiente")
+        missing = self._missing_images(target)
+        offset = 1 if missing else 0
+        total = 2 + offset + (5 if needs_init else 0)
+        if missing:
+            # Before stopping the other demos: they keep working while the images download
+            self._set_progress(env_id, 1, total, "Descargando imágenes del ambiente ({count})".replace("{count}", str(len(missing))),
+                               downloading=True)
+            ok_pull, msg_pull = self._pull_images(env_id, target)
+            if not ok_pull:
+                last = "\n".join(msg_pull.splitlines()[-4:])
+                return False, ("No se pudieron descargar las imágenes del ambiente. Revisa tu conexión a internet "
+                               "e inténtalo más tarde. Detalle: {detail}").replace("{detail}", last)
+        self._set_progress(env_id, 1 + offset, total, "Liberando recursos de otras demos" if exclusive else "Preparando activación")
 
         stopped_others = []
         if exclusive:
@@ -2541,20 +2586,18 @@ class EnvService:
         # Check if environment needs initialization (new sandbox or uninitialized ICM)
         if not target.get("initialized"):
             ok_init, msg_init = self._initialize_environment(
-                target, lambda step, label: self._set_progress(env_id, 1 + step, total, label)
+                target, lambda step, label: self._set_progress(env_id, 1 + offset + step, total, label)
             )
             if not ok_init:
                 return False, f"Fallo al inicializar el ambiente: {msg_init}"
             target["initialized"] = True
             self._save_environments(envs)
 
-        # An upgraded manager starts the environment with its current template (new mounts, variables, services);
-        # rendering also writes use-cases.env, which picks up settings made after the environment was created
-        self._rewrite_compose(target)
-
-        # Start target environment
+        # Start target environment (the images are already here, so a timeout no longer means a download)
         self._set_progress(env_id, total, total, "Iniciando servicios")
-        ok, msg = DockerService.compose_up(target["compose_file"], target["env_file"], target["project_name"])
+        ok, msg = self._compose_up_logged(env_id, target)
+        if not ok:
+            msg = "\n".join(msg.splitlines()[-6:])
         if ok:
             target["last_active"] = datetime.now().isoformat()
             self._save_environments(envs)

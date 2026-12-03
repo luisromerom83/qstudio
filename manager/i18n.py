@@ -669,6 +669,18 @@ CATALOG: Dict[str, Dict[str, str]] = {
         "en-US": "Freeing resources from other demos",
         "pt-BR": "Liberando recursos de outras demos",
     },
+    "Revisando las imágenes del ambiente": {
+        "en-US": "Checking the environment images",
+        "pt-BR": "Verificando as imagens do ambiente",
+    },
+    "Descargando imágenes del ambiente ({count})": {
+        "en-US": "Downloading the environment images ({count})",
+        "pt-BR": "Baixando as imagens do ambiente ({count})",
+    },
+    "No se pudieron descargar las imágenes del ambiente. Revisa tu conexión a internet e inténtalo más tarde. Detalle: {detail}": {
+        "en-US": "The environment images could not be downloaded. Check your internet connection and try again later. Details: {detail}",
+        "pt-BR": "Não foi possível baixar as imagens do ambiente. Verifique sua conexão com a internet e tente novamente mais tarde. Detalhe: {detail}",
+    },
     "Iniciando servicios": {
         "en-US": "Starting services",
         "pt-BR": "Iniciando serviços",
