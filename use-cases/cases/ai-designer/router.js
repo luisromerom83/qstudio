@@ -295,6 +295,7 @@ router.post('/api/build', async (req, res) => {
   const sampleFile = writeSample(name, sample);
   const j = startJob({ c, name, location, sample, fonts, libraryId, systemPrompt: SYSTEM_PROMPT,
     task: buildTask({ location, localPath, description, sample, sampleFile, fonts }),
+    validateAt: localPath,
     finish: mcp => icm.checkinNew(mcp, { location, localPath, comment: `Creado con el asistente de IA: ${description}`.slice(0, 500) }) });
   res.json({ job: summary(j), sampleFile, fonts });
 });
@@ -373,7 +374,7 @@ router.post('/api/edit', async (req, res) => {
   const sampleFile = writeSample(name, data);
   const j = startJob({ c, name, location, sample: data, fonts, libraryId, edit: true, systemPrompt: EDIT_SYSTEM_PROMPT,
     task: editTask({ location, workflowLocation: checkout.workflowLocation, changes, description, sample: data, sampleFile, fonts }),
-    added,
+    added, validateAt: checkout.workflowLocation,
     finish: mcp => icm.checkinEdit(mcp, { location, version: checkout.version, guid: checkout.guid,
       comment: `Cambio con el asistente de IA: ${changes}`.slice(0, 500) }) });
   res.json({ job: summary(j), sampleFile, fonts, sample: data, form, added });
@@ -410,7 +411,31 @@ function writeSample(name, sample) {
 
 // Runs the Designer agent as the current job, streaming its events to the page
 // finish(mcp) checks the result in to ICM once the agent is done; it resolves to { version }
-function startJob({ c, name, location, sample, fonts, libraryId, edit = false, systemPrompt, task, added = [], finish }) {
+// The Studio's own dry run of the finished document, before the check-in (the agent ran it too, but its prompt is not a
+// guarantee): its result goes to the log and the summary, and never blocks the check-in. null when it could not run
+async function validateDocument(j, find) {
+  emit(j, { type: 'validating', t: Date.now() - j.started });
+  try {
+    const result = await withMcp(async mcp => {
+      const workflowLocation = await find(mcp);
+      return workflowLocation ? production.validate(mcp, workflowLocation) : null;
+    }, 240000);
+    if (result) emit(j, { type: 'validation', t: Date.now() - j.started, ...result });
+    return result;
+  } catch (err) {
+    console.warn(`[ai-designer] ${j.location}: no se pudo validar el WFD:`, err.message);
+    return null;
+  }
+}
+
+// The document the agent left open in Designer: an edit's checked-out ICM file, or a new WFD under its local path
+const openDocument = target => async mcp => {
+  const norm = d => d.replace(/\\/g, '/').toLowerCase();
+  const docs = await icm.openDocuments(mcp).catch(() => []);
+  return docs.find(d => norm(d) === norm(target)) || '';
+};
+
+function startJob({ c, name, location, sample, fonts, libraryId, edit = false, systemPrompt, task, added = [], finish, validateAt = '' }) {
   const j = {
     id: crypto.randomUUID(), name, location, sample, fonts, libraryId, edit, status: 'running', started: Date.now(),
     events: [], clients: new Set(), abort: new AbortController()
@@ -431,6 +456,7 @@ function startJob({ c, name, location, sample, fonts, libraryId, edit = false, s
       else if (e.type === 'usage') emit(j, { type: 'usage', prompt: e.prompt, output: e.output });
     }
   }).then(async result => {
+    const validation = validateAt ? await validateDocument(j, openDocument(validateAt)) : null;
     emit(j, { type: 'checkin', t: Date.now() - j.started });
     let version = null;
     try {
@@ -443,7 +469,7 @@ function startJob({ c, name, location, sample, fonts, libraryId, edit = false, s
     console.log(`[ai-designer] ${location}: terminado en ${result.turns} turnos, versión ${version} en ICM`);
     // The saved form remembers its design, so the PDF can be produced again later
     if (libraryId) updateLibrary(libraryId, { wfd: { name, location, built: new Date().toISOString() } });
-    emit(j, { type: 'done', text: result.text, location, edit, version, turns: result.turns, calls: result.calls,
+    emit(j, { type: 'done', text: result.text, location, edit, version, validation, turns: result.turns, calls: result.calls,
       seconds: Math.round((Date.now() - j.started) / 1000) });
   }).catch(err => {
     j.status = 'failed';

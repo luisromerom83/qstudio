@@ -844,6 +844,14 @@ function onEvent(e) {
     case 'fields':
       logLine('msg', '', escapeHtml(t('ai.edit.fieldsAdded', { fields: e.fields.join(', ') })));
       break;
+    case 'validating':
+      logLine('msg', time, escapeHtml(t('ai.log.validating')));
+      break;
+    case 'validation':
+      logLine(e.errors ? 'err' : 'msg', time, escapeHtml(validationText(e)));
+      (e.findings || []).forEach(f => logLine(f.severity === 'error' ? 'err' : 'msg', '',
+        `${f.severity === 'error' ? '✕' : '⚠'} ${f.module ? `<code>${escapeHtml(f.module)}</code> ` : ''}${escapeHtml(f.text)}`));
+      break;
     case 'image':
       $('preview-img').src = e.src;
       $('preview').hidden = false;
@@ -865,6 +873,13 @@ function onEvent(e) {
       break;
   }
   updateMeta();
+}
+
+// One line for the Studio's dry run of the WFD (validate_workflow) before the check-in
+function validationText(v) {
+  if (v.errors) return t('ai.validation.errors', { errors: v.errors, warnings: v.warnings || 0 });
+  if (v.warnings) return t('ai.validation.warnings', { warnings: v.warnings });
+  return t('ai.validation.ok');
 }
 
 function finish() {
@@ -929,8 +944,16 @@ function renderResult() {
   box.innerHTML = `
     <h3>${escapeHtml(t(lastDone.edit ? 'ai.result.edited' : 'ai.result.done', { location: lastDone.location }))}</h3>
     <div class="checkin">${t(lastDone.edit ? 'ai.result.checkinEdit' : 'ai.result.checkin',
-      { location: escapeHtml(lastDone.location), version: escapeHtml(lastDone.version ?? '—') })}</div>
+      { location: escapeHtml(lastDone.location), version: escapeHtml(lastDone.version ?? '—') })}</div>${validationNote(lastDone.validation)}
     <div class="summary">${markdown(lastDone.text)}</div>`;
+}
+
+// Under the check-in: what the dry run found (nothing when it was clean or could not run)
+function validationNote(v) {
+  if (!v || (!v.errors && !v.warnings)) return '';
+  const items = (v.findings || []).map(f => `<li>${f.module ? `<code>${escapeHtml(f.module)}</code> ` : ''}${escapeHtml(f.text)}</li>`).join('');
+  return `<div class="validation ${v.errors ? 'has-errors' : ''}"><strong>${escapeHtml(validationText(v))}</strong>` +
+    `${v.errors ? `<p>${escapeHtml(t('ai.validation.errorsHint'))}</p>` : ''}${items ? `<ul>${items}</ul>` : ''}</div>`;
 }
 
 // ── Edit the design ──

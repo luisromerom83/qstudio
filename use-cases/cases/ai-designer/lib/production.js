@@ -71,4 +71,28 @@ async function producePdf(mcp, { location, dataFile }) {
   }
 }
 
-module.exports = { producePdf, jobXml };
+/**
+ * Dry run of a document open in Designer (validate_workflow, Designer 18.0.212+): static checks (unconnected modules,
+ * files that do not load, scripts that do not compile) and a NULL-engine run of every output with the first records
+ * of the data, nothing written. Returns { verdict, errors, warnings, findings } (findings: the first ones, without
+ * info), or null when this Designer has no such tool or its answer is not understood.
+ */
+async function validate(mcp, workflowLocation) {
+  const { text } = await mcp.callTool('validate_workflow', { workflowLocation, maxRecords: 5, maxMessages: 50 });
+  const report = parse(text);
+  if (!report || !['ok', 'warnings', 'errors'].includes(report.verdict)) return null;
+  const all = (report.findings || []).filter(f => f && (f.severity === 'error' || f.severity === 'fatal' || f.severity === 'warning'));
+  const counts = report.findingCounts || {};
+  const isError = f => f.severity === 'error' || f.severity === 'fatal';
+  return {
+    verdict: report.verdict,
+    errors: Number.isInteger(counts.error) ? counts.error : all.filter(isError).length,
+    warnings: Number.isInteger(counts.warning) ? counts.warning : all.filter(f => !isError(f)).length,
+    // Errors first
+    findings: [...all.filter(isError), ...all.filter(f => !isError(f))].slice(0, 8).map(f => ({
+      severity: isError(f) ? 'error' : 'warning', module: String(f.module || ''), text: String(f.text || f.code || '').slice(0, 300)
+    }))
+  };
+}
+
+module.exports = { producePdf, jobXml, validate };

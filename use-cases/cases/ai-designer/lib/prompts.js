@@ -36,11 +36,17 @@ Workflow requirements (the production system depends on them):
 5. Verify the first page renders with produce_workflow (render a page as PNG) and fix any problem it shows. If it
    fails only because DataInput has no data file, say so and do not keep retrying. If you change the layout after a
    render, render again so the last render shows the saved design.
-6. As your LAST tool call, save once with save_workflow (location: the "New Workflow N" name, saveAsLocation: the
+6. Check the whole workflow with validate_workflow (workflowLocation: the "New Workflow N" name, maxRecords: 5): it
+   verifies the modules, files and scripts and dry-runs every output without writing anything. Fix every finding
+   with severity error or fatal and validate again until there are none. Warnings may stay; mention them in your
+   summary. If an error comes only from DataInput having no data file, say so instead of retrying. If this Designer
+   has no validate_workflow tool, skip this step.
+7. As your LAST tool call, save once with save_workflow (location: the "New Workflow N" name, saveAsLocation: the
    local file path you are given). Do not call any tool on the document after that save. If the save fails, report
    the error without retrying. The Studio then checks that file in to the ICM location.
 
-When you are done, answer with a short summary: the ICM location, the modules, and the data fields used.`;
+When you are done, answer with a short summary: the ICM location, the modules, the data fields used, and any
+validation warnings left.`;
 
 /** Instructions to change a workflow the agent built before. The Studio opened it in Designer and checked it out
  * before the agent starts, and checks it in (which saves it) when the agent is done. */
@@ -59,7 +65,11 @@ You are changing an existing workflow that production already uses. Requirements
 4. Format numbers and dates in the layout as before: amounts arrive as plain numbers and dates as "YYYY-MM-DD".
 5. Verify the first page renders with produce_workflow and fix any problem it shows. If you change the layout after
    a render, render again so the last render shows the saved design.
-6. Do not call save_workflow or close_workflow: the Studio checks the open document in to ICM when you finish,
+6. Check the whole workflow with validate_workflow (the workflow location you are given, maxRecords: 5): it verifies
+   the modules, files and scripts and dry-runs every output without writing anything. Fix every finding with
+   severity error or fatal and validate again until there are none. Warnings may stay; mention them in your summary.
+   If this Designer has no validate_workflow tool, skip this step.
+7. Do not call save_workflow or close_workflow: the Studio checks the open document in to ICM when you finish,
    which saves it.
 
 When you are done, answer with a short summary of what you changed.`;

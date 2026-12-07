@@ -383,6 +383,12 @@ textarea.code { font-family: var(--font-mono); font-size: 0.8rem; line-height: 1
 .result .summary ul { padding-left: 1.2rem; }
 .result code { font-family: var(--font-mono); font-size: 0.8rem; }
 .checkin { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 0.7rem 0.85rem; }
+/* What the Studio's dry run (validate_workflow) found before the check-in */
+.validation { margin-top: 0.6rem; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 8px; padding: 0.7rem 0.85rem; font-size: 0.85rem; }
+.validation.has-errors { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+.validation p { margin: 0.35rem 0 0; }
+.validation ul { margin: 0.4rem 0 0; padding-left: 1.1rem; }
+.validation code { font-family: var(--font-mono); font-size: 0.8em; }
 .checkin ol { padding-left: 1.2rem; }
 .pdf-data {
   display: flex; flex-direction: column; gap: 0.9rem; border: 1px solid var(--brand-border); border-radius: 8px;
