@@ -669,6 +669,26 @@ CATALOG: Dict[str, Dict[str, str]] = {
         "en-US": "Freeing resources from other demos",
         "pt-BR": "Liberando recursos de outras demos",
     },
+    "Ruta no válida: escribe una ruta absoluta, como /home/usuario/demos.": {
+        "en-US": "Invalid path: type an absolute path, such as /home/user/demos.",
+        "pt-BR": "Caminho inválido: digite um caminho absoluto, como /home/usuario/demos.",
+    },
+    "No se pudo leer la carpeta {path}: {error}": {
+        "en-US": "The folder {path} could not be read: {error}",
+        "pt-BR": "Não foi possível ler a pasta {path}: {error}",
+    },
+    "No se pudo leer la carpeta {path}": {
+        "en-US": "The folder {path} could not be read",
+        "pt-BR": "Não foi possível ler a pasta {path}",
+    },
+    "Ruta no válida": {"en-US": "Invalid path", "pt-BR": "Caminho inválido"},
+    "Nombre de carpeta no válido": {"en-US": "Invalid folder name", "pt-BR": "Nome de pasta inválido"},
+    "Ya existe la carpeta {name}": {"en-US": "The folder {name} already exists", "pt-BR": "A pasta {name} já existe"},
+    "No se pudo crear la carpeta: {error}": {
+        "en-US": "The folder could not be created: {error}",
+        "pt-BR": "Não foi possível criar a pasta: {error}",
+    },
+    "Carpeta creada": {"en-US": "Folder created", "pt-BR": "Pasta criada"},
     "Revisando las imágenes del ambiente": {
         "en-US": "Checking the environment images",
         "pt-BR": "Verificando as imagens do ambiente",

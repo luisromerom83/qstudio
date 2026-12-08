@@ -21,6 +21,7 @@ from manager.services.ai_service import AIService, CloudAuth, CloudAuthError
 from manager.services.docker_service import DockerService
 from manager.services.env_service import EnvService, VERTICAL_CATEGORIES
 from manager.services.self_update import SelfUpdateService
+from manager.services.host_browser import HostBrowser
 from manager.i18n import resolve_lang, localize_payload
 
 app = Flask(
@@ -36,6 +37,7 @@ if not os.path.exists(ENV_FILE) and os.path.exists(os.path.join(BASE_DIR, ".quad
 
 env_service = EnvService(BASE_DIR)
 studio_updater = SelfUpdateService(DATA_DIR)
+host_browser = HostBrowser()
 
 # Only reachable as localhost: the port is published on 127.0.0.1, and checking the Host header also stops a web
 # page from reaching the API by pointing its own domain at 127.0.0.1 (DNS rebinding).
@@ -163,6 +165,18 @@ def update_das_config():
 def update_host_config():
     ok, msg = env_service.save_host_settings(request.json or {})
     return jsonify({"success": ok, "message": msg, "host": env_service.get_host_settings()}), (200 if ok else 400)
+
+# Folder picker for the fields that take a folder of this computer (as Docker sees it)
+@app.route("/api/host/dirs", methods=["GET"])
+def host_dirs():
+    ok, msg, info = host_browser.list_dir(request.args.get("path", ""))
+    return jsonify({"success": ok, "message": msg, **info}), (200 if ok else 400)
+
+@app.route("/api/host/dirs", methods=["POST"])
+def host_mkdir():
+    data = request.get_json(silent=True) or {}
+    ok, msg, path = host_browser.make_dir(str(data.get("parent") or ""), str(data.get("name") or ""))
+    return jsonify({"success": ok, "message": msg, "path": path}), (200 if ok else 400)
 
 @app.route("/api/studio/update", methods=["GET"])
 def studio_update_status():

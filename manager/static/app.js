@@ -74,6 +74,7 @@ window.addEventListener("studio:languagechange", () => {
 });
 
 async function initApp() {
+  setupDirPickers();
   lucide.createIcons();
   initProductHints();
   await checkConfigAndOnboarding();
@@ -5242,6 +5243,147 @@ function openActionDialog({ title, message, actions, input }) {
     if (field) { field.focus(); field.select(); }
     else dlg.querySelector('button[value=""]').focus();  // safe default for destructive prompts
   });
+}
+
+// ── Folder picker ──
+// The fields that take a folder of this computer get a button that browses it. The server lists folders through a
+// throwaway container, so the paths are the ones Docker sees (on Docker Desktop for Windows, C: is
+// /run/desktop/mnt/host/c), which is what these fields need: Docker binds the volumes to them
+const HOST_DIR_FIELDS = ["new-env-storage-path", "new-env-demo-mode-dir", "edit-env-demo-mode-dir",
+  "new-env-scaler-sharedfolder", "edit-env-scaler-sharedfolder", "new-env-scaler-jobs-dir", "edit-env-scaler-jobs-dir"];
+
+function setupDirPickers() {
+  HOST_DIR_FIELDS.forEach(id => {
+    const input = document.getElementById(id);
+    if (!input || input.dataset.dirPicker) return;
+    input.dataset.dirPicker = "1";
+    let wrap = input.parentElement;
+    if (!wrap.classList.contains("relative")) {
+      wrap = document.createElement("div");
+      wrap.className = "relative";
+      input.replaceWith(wrap);
+      wrap.appendChild(input);
+    }
+    input.style.paddingRight = "2.25rem";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-800";
+    btn.dataset.i18nAttr = "title:app.dirPicker.browse;aria-label:app.dirPicker.browse";
+    btn.title = t("app.dirPicker.browse");
+    btn.setAttribute("aria-label", t("app.dirPicker.browse"));
+    btn.innerHTML = '<i data-lucide="folder-open" class="w-4 h-4"></i>';
+    btn.addEventListener("click", () => openDirPicker(input));
+    wrap.appendChild(btn);
+  });
+}
+
+async function openDirPicker(input) {
+  let dlg = document.getElementById("dir-picker");
+  if (!dlg) {
+    dlg = document.createElement("dialog");
+    dlg.id = "dir-picker";
+    dlg.className = "bg-slate-900 border border-slate-700 text-slate-100 rounded-xl shadow-2xl p-0 w-[calc(100%-2rem)] max-w-xl";
+    document.body.appendChild(dlg);
+    dlg.addEventListener("click", ev => { if (ev.target === dlg) dlg.close(); });
+  }
+  const state = { path: "", parent: null, dirs: [], hidden: false, busy: false };
+  dlg.innerHTML = `
+    <div class="p-5 space-y-3">
+      <h2 class="text-base font-semibold text-white">${escapeHtml(t("app.dirPicker.title"))}</h2>
+      <div data-role="roots" class="flex flex-wrap gap-1.5"></div>
+      <form data-role="go" class="flex gap-2">
+        <button type="button" data-role="up" class="shrink-0 p-2 rounded-md border border-slate-700 text-slate-300 hover:bg-slate-800 disabled:opacity-30" title="${escapeHtml(t("app.dirPicker.up"))}" aria-label="${escapeHtml(t("app.dirPicker.up"))}"><i data-lucide="arrow-up" class="w-4 h-4"></i></button>
+        <input data-role="path" type="text" spellcheck="false" autocomplete="off" class="min-w-0 flex-1 bg-slate-950 border border-slate-700 rounded-md px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-brand-500">
+        <button type="submit" class="shrink-0 px-3 py-2 rounded-md text-xs font-medium border border-slate-700 text-slate-300 hover:bg-slate-800">${escapeHtml(t("app.dirPicker.go"))}</button>
+      </form>
+      <p data-role="note" class="hidden text-[11px] text-amber-300"></p>
+      <div data-role="list" class="h-64 overflow-y-auto rounded-md border border-slate-800 bg-slate-950/60 divide-y divide-slate-800/60" role="listbox"></div>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <label class="flex items-center gap-2 text-xs text-slate-400"><input data-role="hidden" type="checkbox" class="accent-brand-500">${escapeHtml(t("app.dirPicker.hidden"))}</label>
+        <form data-role="mkdir" class="flex gap-1.5">
+          <input data-role="new-name" type="text" maxlength="100" spellcheck="false" placeholder="${escapeHtml(t("app.dirPicker.newFolderName"))}" class="w-40 bg-slate-950 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-brand-500">
+          <button type="submit" class="px-2.5 py-1.5 rounded-md text-xs font-medium border border-slate-700 text-slate-300 hover:bg-slate-800 flex items-center gap-1"><i data-lucide="folder-plus" class="w-3.5 h-3.5"></i>${escapeHtml(t("app.dirPicker.newFolder"))}</button>
+        </form>
+      </div>
+      <p data-role="current" class="text-[11px] text-slate-400 font-mono break-all"></p>
+      <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+        <button type="button" data-role="cancel" class="px-3.5 py-2 rounded-md text-sm font-medium text-slate-300 border border-slate-700 hover:bg-slate-800">${escapeHtml(t("app.common.cancel"))}</button>
+        <button type="button" data-role="use" class="px-3.5 py-2 rounded-md text-sm font-medium text-white bg-brand-600 hover:bg-brand-500 disabled:opacity-40">${escapeHtml(t("app.dirPicker.use"))}</button>
+      </div>
+    </div>`;
+  const $ = role => dlg.querySelector(`[data-role="${role}"]`);
+
+  const renderList = () => {
+    const dirs = state.dirs.filter(d => state.hidden || !d.startsWith("."));
+    $("list").innerHTML = state.busy
+      ? `<p class="p-4 text-xs text-slate-400 flex items-center gap-2"><i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i>${escapeHtml(t("app.dirPicker.loading"))}</p>`
+      : dirs.length ? dirs.map(d => `<button type="button" data-dir="${escapeHtml(d)}" role="option" class="w-full text-left px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800 flex items-center gap-2"><i data-lucide="folder" class="w-3.5 h-3.5 text-amber-300/80 shrink-0"></i><span class="truncate">${escapeHtml(d)}</span></button>`).join("")
+        : `<p class="p-4 text-xs text-slate-500">${escapeHtml(t("app.dirPicker.empty"))}</p>`;
+    $("up").disabled = state.busy || !state.parent;
+    $("use").disabled = state.busy || !state.path;
+    lucide.createIcons();
+  };
+
+  const load = async path => {
+    state.busy = true;
+    renderList();
+    try {
+      const res = await fetch(`/api/host/dirs?path=${encodeURIComponent(path || "")}`);
+      const data = await res.json();
+      if (!data.success) throw new Error(data.message);
+      Object.assign(state, { path: data.path, parent: data.parent, dirs: data.dirs || [] });
+      $("path").value = data.path;
+      $("current").textContent = data.display !== data.path ? `${data.display}  ·  ${data.path}` : data.path;
+      $("roots").innerHTML = (data.roots || []).map(r => `<button type="button" data-root="${escapeHtml(r.path)}" class="px-2 py-1 rounded-md text-[11px] font-mono border border-slate-700 text-slate-300 hover:bg-slate-800">${escapeHtml(r.label)}</button>`).join("");
+      const fellBack = path && data.requested && data.requested !== data.path;
+      $("note").classList.toggle("hidden", !fellBack);
+      if (fellBack) $("note").textContent = t("app.dirPicker.fellBack", { path: data.requested });
+    } catch (err) {
+      $("note").classList.remove("hidden");
+      $("note").textContent = err.message;
+    } finally {
+      state.busy = false;
+      renderList();
+    }
+  };
+
+  $("list").addEventListener("click", ev => {
+    const btn = ev.target.closest("[data-dir]");
+    if (btn && !state.busy) load(`${state.path.replace(/\/$/, "")}/${btn.dataset.dir}`);
+  });
+  $("roots").addEventListener("click", ev => {
+    const btn = ev.target.closest("[data-root]");
+    if (btn && !state.busy) load(btn.dataset.root);
+  });
+  $("up").addEventListener("click", () => { if (state.parent) load(state.parent); });
+  $("go").addEventListener("submit", ev => { ev.preventDefault(); load($("path").value.trim()); });
+  $("hidden").addEventListener("change", ev => { state.hidden = ev.target.checked; renderList(); });
+  $("mkdir").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const name = $("new-name").value.trim();
+    if (!name || !state.path || state.busy) return;
+    try {
+      const res = await fetch("/api/host/dirs", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parent: state.path, name }) });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.message);
+      $("new-name").value = "";
+      load(data.path);
+    } catch (err) {
+      $("note").classList.remove("hidden");
+      $("note").textContent = err.message;
+    }
+  });
+  $("cancel").addEventListener("click", () => dlg.close());
+  $("use").addEventListener("click", () => {
+    input.value = state.path;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    dlg.close();
+  });
+
+  dlg.showModal();
+  load(input.value.trim());
 }
 
 function closeModal(dialogId) {
