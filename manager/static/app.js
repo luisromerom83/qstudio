@@ -5248,7 +5248,7 @@ function openActionDialog({ title, message, actions, input }) {
 // ── Folder picker ──
 // The fields that take a folder of this computer get a button that browses it. The server lists folders through a
 // throwaway container, so the paths are the ones Docker sees (on Docker Desktop for Windows, C: is
-// /run/desktop/mnt/host/c), which is what these fields need: Docker binds the volumes to them
+// /mnt/c), which is what these fields need: Docker binds the volumes to them
 const HOST_DIR_FIELDS = ["new-env-storage-path", "new-env-demo-mode-dir", "edit-env-demo-mode-dir",
   "new-env-scaler-sharedfolder", "edit-env-scaler-sharedfolder", "new-env-scaler-jobs-dir", "edit-env-scaler-jobs-dir"];
 

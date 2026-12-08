@@ -79,6 +79,12 @@ def _normalize_host_path(path: str) -> str:
     cannot be safely embedded in docker-compose YAML."""
     if any(ch in path for ch in ('"', "\n", "\r", "$")):
         raise ValueError(f"Ruta de host inválida: {path!r}")
+    # Docker (Desktop on WSL 2, or an engine inside WSL) refuses C:/... sources: it sees the Windows drives under
+    # /mnt/<letter>, so C:\Inspire\Demos becomes /mnt/c/Inspire/Demos
+    drive = re.match(r"^([a-zA-Z]):[/\\](.*)$", path)
+    if drive:
+        rest = drive.group(2).replace("\\", "/").strip("/")
+        return f"/mnt/{drive.group(1).lower()}" + (f"/{rest}" if rest else "")
     if _is_windows_path(path):
         return path.replace("\\", "/").rstrip("/")
     return os.path.abspath(path)

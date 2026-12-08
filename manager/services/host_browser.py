@@ -4,7 +4,8 @@ Folder picker for the fields that take a folder of this computer (custom volumes
 The Studio runs in a container and does not see the computer's disks: it lists a folder through a throwaway alpine
 container that mounts it read-only. The paths are the ones Docker itself sees, which is what those fields need:
 Docker binds the environment's volumes to them. On Linux that is the computer's own file system; on Docker Desktop it
-is its VM, where the Windows drives are under /run/desktop/mnt/host/<letter> and macOS shares /Users.
+is its VM, where the Windows drives are under /mnt/<letter> (seen with Docker Desktop 4.x on WSL 2; Docker refuses
+C:/... sources) and macOS shares /Users.
 
 --mount (never -v) so a folder that does not exist is an error instead of being created by Docker.
 """
@@ -15,7 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .docker_service import DockerService
 
-WINDOWS_DRIVES = "/run/desktop/mnt/host"
+WINDOWS_DRIVES = "/mnt"
 # Characters --mount cannot take unquoted (it is a comma-separated list) or that do not belong in a folder path
 _BAD_PATH = re.compile(r"[,\"'\n\r\x00$`\\]")
 _FOLDER_NAME = re.compile(r"^[^/\\:*?\"<>|\x00-\x1f]{1,100}$")
@@ -87,7 +88,7 @@ class HostBrowser:
     def display(self, path: str) -> str:
         """How people know the folder: C:\\Users\\ana for a Windows drive, the path itself elsewhere."""
         m = re.match(rf"^{re.escape(WINDOWS_DRIVES)}/([a-zA-Z])(/.*)?$", path)
-        if not m:
+        if not m or self.platform() != "windows":
             return path
         return f"{m.group(1).upper()}:" + (m.group(2) or "/").replace("/", "\\")
 
